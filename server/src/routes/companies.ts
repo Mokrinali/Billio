@@ -43,6 +43,7 @@ const companyPatchSchema = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, 'ფერი უნდა იყოს #RRGGBB ფორმატში')
       .transform((value) => value.toUpperCase()),
+    qrEnabled: z.boolean(),
     defaultCurrency: z.enum(CURRENCIES, 'უცნობი ვალუტა'),
     defaultVatMode: z.enum(VAT_MODES, 'უცნობი დღგ-ს რეჟიმი'),
     defaultLanguage: z.enum(LANGUAGES, 'უცნობი ენა'),

@@ -4,6 +4,7 @@ import { errorHandler, notFound } from './http.ts';
 import { bankAccountsRouter } from './routes/bankAccounts.ts';
 import { companiesRouter } from './routes/companies.ts';
 import { customersRouter } from './routes/customers.ts';
+import { documentsRouter } from './routes/documents.ts';
 import { filesRouter } from './routes/files.ts';
 import { invoicesRouter } from './routes/invoices.ts';
 import { productsRouter } from './routes/products.ts';
@@ -27,6 +28,7 @@ export function createApp() {
   app.use('/api', productsRouter);
   app.use('/api', termTemplatesRouter);
   app.use('/api', invoicesRouter);
+  app.use('/api', documentsRouter);
   app.use('/api', filesRouter);
 
   app.use('/api', (_req, _res, next) => next(notFound('გვერდი')));

@@ -1,0 +1,67 @@
+// Turns the invoice HTML into a PDF with Chromium (Playwright). One browser is started on first use
+// and reused; each PDF gets its own short-lived page.
+import { chromium, type Browser } from 'playwright';
+import { HttpError } from '../http.ts';
+
+let browser: Promise<Browser> | null = null;
+
+async function getBrowser(): Promise<Browser> {
+  if (!browser) {
+    browser = chromium.launch().catch((error: unknown) => {
+      browser = null;
+      throw error;
+    });
+  }
+  const instance = await browser;
+  if (!instance.isConnected()) {
+    browser = null;
+    return getBrowser();
+  }
+  return instance;
+}
+
+export async function closePdfBrowser(): Promise<void> {
+  if (browser) {
+    const instance = await browser.catch(() => null);
+    browser = null;
+    await instance?.close();
+  }
+}
+
+/** Page numbers at the bottom of every page, e.g. "INV-2026-0001 · 1 / 2". */
+function footer(documentNumber: string): string {
+  const safe = documentNumber.replace(/[&<>"']/g, '');
+  return `<div style="width:100%;font-size:7pt;color:#56635F;padding:0 14mm;display:flex;justify-content:flex-end;font-family:sans-serif">
+    <span>${safe} · <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`;
+}
+
+export async function renderPdf(html: string, documentNumber: string): Promise<Buffer> {
+  let instance: Browser;
+  try {
+    instance = await getBrowser();
+  } catch (error) {
+    console.error(error);
+    throw new HttpError(
+      503,
+      'PDF-ის შესაქმნელად საჭიროა Chromium. გაუშვი პროგრამა თავიდან (npm run dev) ან: node scripts/run.mjs playwright install chromium',
+    );
+  }
+  const context = await instance.newContext();
+  try {
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    // Wait until the embedded fonts are ready, so no text is drawn with a fallback font.
+    await page.evaluate('document.fonts.ready.then(() => true)');
+    const pdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      preferCSSPageSize: true,
+      displayHeaderFooter: true,
+      headerTemplate: '<span></span>',
+      footerTemplate: footer(documentNumber),
+    });
+    return Buffer.from(pdf);
+  } finally {
+    await context.close();
+  }
+}

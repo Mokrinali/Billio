@@ -179,7 +179,13 @@ try {
   check(true, 'settings: empty company name shows an error');
   await page.locator('dialog[open]').getByRole('button', { name: 'გაუქმება' }).click();
 
-  const pngLogo = await page.screenshot({ clip: { x: 0, y: 0, width: 120, height: 60 } });
+  // A neutral test logo (a picture of "ALFA"), so no Billio branding can end up on invoices by accident.
+  const logoPage = await browser.newPage({ viewport: { width: 240, height: 80 } });
+  await logoPage.setContent(
+    '<body style="margin:0"><div style="width:240px;height:80px;display:flex;align-items:center;justify-content:center;background:#fff;font:700 40px sans-serif;color:#8A3209">ALFA</div></body>',
+  );
+  const pngLogo = await logoPage.screenshot();
+  await logoPage.close();
   const svgLogo = fs.readFileSync(path.join(root, 'logo', 'billio-mark.svg'));
 
   // Company A
@@ -688,6 +694,161 @@ try {
   await page.getByRole('button', { name: 'მონახაზად შენახვა' }).click();
   await page.getByText('მონახაზი შენახულია: № ხელით-1').waitFor();
   check(true, 'invoice: an empty draft with a hand-typed number is saved');
+
+  // ---------- Block 6: PDF and printing ----------
+  await page.goto(BASE + invoiceUrl);
+  await page.locator('[data-total="total"]').waitFor();
+  const [pdfDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  const pdfName = pdfDownload.suggestedFilename();
+  check(pdfName === `Invoice_INV-${year}-0132_შპს ახალი მყიდველი.pdf`, `pdf: downloaded "${pdfName}"`);
+  const pdfFile = path.join(checkDir, 'invoice-0132.pdf');
+  await pdfDownload.saveAs(pdfFile);
+  check(fs.readFileSync(pdfFile).subarray(0, 5).toString() === '%PDF-', 'pdf: the file is a PDF');
+  await page.getByText(/PDF ჩამოიტვირთა/).waitFor();
+
+  // Unsaved changes are saved before the PDF is made.
+  await page.getByLabel('2. რაოდენობა').fill('9');
+  const [pdfAfterEdit] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  await pdfAfterEdit.path();
+  await page.reload();
+  await page.locator('[data-total="total"]').waitFor();
+  check((await page.getByLabel('2. რაოდენობა').inputValue()) === '9', 'pdf: unsaved changes were saved first');
+
+  // A brand-new invoice: PDF saves it and then downloads.
+  await page.goto(BASE + '/invoices/new');
+  await page.locator('.lines__row[data-line]').first().waitFor();
+  await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).fill('ტოიო');
+  await page.getByRole('option', { name: /შპს ტოიოტა ცენტრი თეგეტა/ }).click();
+  await page.getByLabel('1. დასახელება').fill('სერვისი');
+  await page.getByLabel('1. ფასი').fill('100');
+  const [newPdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  check(/^Invoice_INV-\d{4}-0133_შპს ტოიოტა ცენტრი თეგეტა\.pdf$/.test(newPdf.suggestedFilename()), `pdf: new invoice saved and downloaded (${newPdf.suggestedFilename()})`);
+  await page.waitForURL(/\/invoices\/\d+\/edit$/);
+
+  // Print: only the invoice page goes to the printer (a hidden frame with the A4 document).
+  await page.getByRole('button', { name: 'ბეჭდვა' }).click();
+  const printFrame = page.frameLocator('iframe[data-print-frame]');
+  await printFrame.locator('main.page').waitFor({ state: 'attached' });
+  check(
+    (await printFrame.locator('.title').textContent()).includes('ინვოისი') && (await printFrame.locator('nav, .sidebar, button').count()) === 0,
+    'print: the print frame holds only the invoice, without menu or buttons',
+  );
+
+  // The real A4 document in a tab
+  const [docPage] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: 'სრული ზომით ნახვა' }).click()]);
+  await docPage.waitForLoadState();
+  check((await docPage.locator('.number').textContent()).includes('№'), 'document: opens full size in a new tab');
+  await docPage.screenshot({ path: path.join(shots, 'document-screen.png'), fullPage: true });
+  await docPage.close();
+
+  // Render real PDFs to images with pdf.js: 1 and 40 lines, three languages, three templates.
+  const api = async (method, url, body) => {
+    const isBinary = body instanceof Uint8Array || Buffer.isBuffer(body);
+    const response = await fetch(`http://127.0.0.1:${API_PORT}/api${url}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': isBinary ? 'application/octet-stream' : 'application/json' },
+      body: body === undefined ? undefined : isBinary ? body : JSON.stringify(body),
+    });
+    return response.status === 204 ? null : response.json();
+  };
+  const companyId = (await api('GET', '/settings')).activeCompanyId;
+  await api('PATCH', `/companies/${companyId}`, {
+    address: 'თბილისი, დ. აღმაშენებლის 129',
+    phone: '+995 32 2 35 72 72',
+    email: 'info@alfa.ge',
+    qrEnabled: true,
+  });
+  const bank = await api('POST', `/companies/${companyId}/bank-accounts`, {
+    bankName: 'სს თიბისი ბანკი',
+    bankCode: 'TBCBGE22',
+    iban: 'GE29NB0000000101904917',
+  });
+  const toyota = (await api('GET', `/companies/${companyId}/customers`)).find((c) => c.name.includes('ტოიოტა'));
+  await api(
+    'PUT',
+    `/companies/${companyId}/images/signature`,
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="220" height="70"><path d="M8 55 C40 5 70 70 100 30 S160 10 210 40" stroke="#1D3E7A" stroke-width="3" fill="none" stroke-linecap="round"/></svg>'),
+  );
+  await api(
+    'PUT',
+    `/companies/${companyId}/images/stamp`,
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140"><circle cx="70" cy="70" r="64" stroke="#1D3E7A" stroke-width="4" fill="none"/><circle cx="70" cy="70" r="44" stroke="#1D3E7A" stroke-width="2" fill="none"/><text x="70" y="76" font-size="16" text-anchor="middle" fill="#1D3E7A" font-family="sans-serif">ALFA</text></svg>'),
+  );
+
+  async function pdfInvoice(lineCount, language, template, extra = {}) {
+    const first = { productId: null, name: 'MP90 ECO XTREME 5 L', unit: 'ცალი', quantity: 8000, unitPrice: 90000, discountType: null, discountValue: 0 };
+    const items = [first];
+    for (let i = 2; i <= lineCount; i++) {
+      items.push({ ...first, name: `სამშენებლო მასალა ${i} — ცემენტი M400`, unit: 'კგ', quantity: 1000 * i, unitPrice: 1250, discountType: i % 5 === 0 ? 'PERCENT' : null, discountValue: i % 5 === 0 ? 500 : 0 });
+    }
+    const invoice = await api('POST', `/companies/${companyId}/invoices`, {
+      status: 'SENT',
+      number: null,
+      date: '2026-12-01',
+      dueDate: '2026-12-11',
+      customerId: toyota.id,
+      bankAccountId: bank.id,
+      currency: extra.currency ?? 'GEL',
+      vatMode: extra.vatMode ?? 'INCLUDED',
+      language,
+      discountType: null,
+      discountValue: 0,
+      paymentTerms: 'გადახდა ხორციელდება 100% ავანსით.',
+      deliveryTerms: 'მიწოდება თანხის მიღებიდან 3 სამუშაო დღეში.',
+      note: '',
+      items,
+    });
+    return invoice.id;
+  }
+
+  // Template and signature are company settings read when the PDF is made, so each variant is
+  // rendered while its own settings are active.
+  const variants = [
+    { name: 'ka-1-classic', id: await pdfInvoice(1, 'KA'), template: 'classic' },
+    { name: 'ka-40-classic', id: await pdfInvoice(40, 'KA'), template: 'classic' },
+    { name: 'en-1-minimal', id: await pdfInvoice(1, 'EN', null, { currency: 'USD', vatMode: 'ADDED' }), template: 'minimal' },
+    { name: 'en-40-minimal', id: await pdfInvoice(40, 'EN'), template: 'minimal' },
+    { name: 'bi-1-color-signed', id: await pdfInvoice(1, 'BILINGUAL'), template: 'color', signed: true },
+    { name: 'bi-40-color', id: await pdfInvoice(40, 'BILINGUAL', null, { vatMode: 'NONE' }), template: 'color' },
+  ];
+
+  const renderer = await browser.newPage({ viewport: { width: 1000, height: 1400 } });
+  await renderer.goto(BASE + '/invoices');
+  const pdfjsUrl = '/@fs/' + path.join(root, 'node_modules/pdfjs-dist/build/pdf.mjs').replace(/\\/g, '/');
+  for (const variant of variants) {
+    await api('PATCH', `/companies/${companyId}`, { invoiceTemplate: variant.template, autoInsertSignature: Boolean(variant.signed) });
+    const pageCount = await renderer.evaluate(
+      async ({ pdfjsUrl, url }) => {
+        const pdfjs = await import(pdfjsUrl);
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfjsUrl.replace('pdf.mjs', 'pdf.worker.mjs');
+        const data = await (await fetch(url)).arrayBuffer();
+        const pdf = await pdfjs.getDocument({ data }).promise;
+        document.body.innerHTML = '';
+        document.body.style.background = '#888';
+        for (let n = 1; n <= pdf.numPages; n++) {
+          const pdfPage = await pdf.getPage(n);
+          const viewport = pdfPage.getViewport({ scale: 1.5 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          canvas.dataset.page = String(n);
+          canvas.style.display = 'block';
+          canvas.style.margin = '8px';
+          document.body.append(canvas);
+          await pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport, canvas }).promise;
+        }
+        return pdf.numPages;
+      },
+      { pdfjsUrl, url: `/api/invoices/${variant.id}/pdf` },
+    );
+    for (let n = 1; n <= pageCount; n++) {
+      await renderer.locator(`canvas[data-page="${n}"]`).screenshot({ path: path.join(shots, `pdf-${variant.name}-p${n}.png`) });
+    }
+    const expectPages = variant.name.includes('-40-') ? pageCount >= 2 : pageCount === 1;
+    check(expectPages, `pdf render: ${variant.name} -> ${pageCount} page(s)`);
+  }
+  await renderer.close();
+  await api('PATCH', `/companies/${companyId}`, { invoiceTemplate: 'classic', autoInsertSignature: false });
 
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 

@@ -143,6 +143,16 @@ describe('rounding never drifts', () => {
 });
 
 describe('lines', () => {
+  it('rounds the amount after a percentage discount, the way a reader checks it', () => {
+    // 5 × 12.50 = 62.50; 62.50 × 95% = 59.375 → 59.38 (not 62.50 − 3.13 = 59.37)
+    expect(calculateLine({ quantity: 5000, unitPrice: 1250, discount: { type: 'PERCENT', value: 500 } })).toEqual({
+      gross: 6250,
+      discount: 312,
+      total: 5938,
+    });
+    expect(calculateInvoice([line(1, 6250)], 'NONE', { type: 'PERCENT', value: 500 }).total).toBe(5938);
+  });
+
   it('handles fractional quantities', () => {
     expect(calculateLine({ quantity: 2500, unitPrice: 1999, discount: none })).toEqual({ gross: 4998, discount: 0, total: 4998 });
     expect(calculateLine({ quantity: 333, unitPrice: 100, discount: none }).gross).toBe(33);

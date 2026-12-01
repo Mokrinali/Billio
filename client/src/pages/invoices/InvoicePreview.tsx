@@ -21,12 +21,14 @@ interface InvoicePreviewProps {
   evaluation: Evaluation;
   number: string;
   customerName: string;
+  /** The real A4 document, available once the invoice is saved without pending changes. */
+  documentUrl?: string;
 }
 
 const MAX_LINES = 8;
 
 /** Small A4-shaped preview. The full document with templates comes with PDF. */
-export function InvoicePreview({ company, draft, evaluation, number, customerName }: InvoicePreviewProps) {
+export function InvoicePreview({ company, draft, evaluation, number, customerName, documentUrl }: InvoicePreviewProps) {
   const lang = draft.language;
   const lines = evaluation.inputs.slice(0, MAX_LINES);
   return (
@@ -66,9 +68,16 @@ export function InvoicePreview({ company, draft, evaluation, number, customerNam
           {label(lang, 'payable')}: {formatMoney(evaluation.totals.total, draft.currency)}
         </div>
       </div>
-      <Link to="/settings" className="preview__link">
-        ლოგოს და რეკვიზიტების შეცვლა
-      </Link>
+      <div className="preview__links">
+        {documentUrl && (
+          <a href={documentUrl} target="_blank" rel="noreferrer" className="preview__link">
+            სრული ზომით ნახვა
+          </a>
+        )}
+        <Link to="/settings" className="preview__link">
+          ლოგოს და რეკვიზიტების შეცვლა
+        </Link>
+      </div>
     </Card>
   );
 }

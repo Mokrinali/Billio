@@ -31,7 +31,7 @@ const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 /** "2026-12-10" -> stored as midnight UTC, so the calendar day never shifts with time zones. */
 const dayToDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
-function toDto(invoice: Invoice & { items: InvoiceItem[] }): InvoiceDto {
+export function toInvoiceDto(invoice: Invoice & { items: InvoiceItem[] }): InvoiceDto {
   return {
     id: invoice.id,
     companyId: invoice.companyId,
@@ -264,7 +264,7 @@ invoicesRouter.post('/companies/:id/invoices', async (req, res) => {
         include: { items: true },
       });
     });
-    res.status(201).json(toDto(invoice));
+    res.status(201).json(toInvoiceDto(invoice));
   } catch (error) {
     if (isUniqueViolation(error)) throw numberTaken();
     throw error;
@@ -277,7 +277,7 @@ invoicesRouter.get('/invoices/:id', async (req, res) => {
     include: { items: true },
   });
   if (!invoice) throw notFound('ინვოისი');
-  res.json(toDto(invoice));
+  res.json(toInvoiceDto(invoice));
 });
 
 invoicesRouter.put('/invoices/:id', async (req, res) => {
@@ -297,7 +297,7 @@ invoicesRouter.put('/invoices/:id', async (req, res) => {
         include: { items: true },
       });
     });
-    res.json(toDto(invoice));
+    res.json(toInvoiceDto(invoice));
   } catch (error) {
     if (isUniqueViolation(error)) throw numberTaken();
     throw error;

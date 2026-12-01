@@ -6,6 +6,7 @@ import {
   type InvoiceTemplate,
 } from '@billio/shared';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { AutoSaveCheckbox } from '../../components/AutoSaveCheckbox.tsx';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { TEMPLATE_LABEL } from '../../labels.ts';
@@ -103,6 +104,13 @@ export function TemplateCard({ company, onPatch }: TemplateCardProps) {
             {colorSave.error ?? saveHint(colorSave, 'გამოიყენება ინვოისის სათაურსა და ხაზებზე')}
           </p>
         </div>
+
+        <AutoSaveCheckbox
+          label="QR კოდი ინვოისზე"
+          checked={company.qrEnabled}
+          hint="შეიცავს მიმღებს, IBAN-ს, თანხას, ვალუტას და ინვოისის ნომერს. ჩანს, როცა ინვოისზე საბანკო ანგარიშია არჩეული."
+          onSave={(qrEnabled) => onPatch({ qrEnabled })}
+        />
       </div>
     </Card>
   );

@@ -29,6 +29,7 @@ export function toCompanyDto(company: Company): CompanyDto {
     autoInsertSignature: company.autoInsertSignature,
     invoiceTemplate: company.invoiceTemplate as InvoiceTemplate,
     accentColor: company.accentColor,
+    qrEnabled: company.qrEnabled,
     defaultCurrency: company.defaultCurrency as Currency,
     defaultVatMode: company.defaultVatMode as VatMode,
     defaultLanguage: company.defaultLanguage as Language,

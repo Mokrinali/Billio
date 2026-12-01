@@ -23,6 +23,8 @@ export interface CompanyDto {
   autoInsertSignature: boolean;
   invoiceTemplate: InvoiceTemplate;
   accentColor: string;
+  /** Show a QR code with the payment details on the invoice. */
+  qrEnabled: boolean;
   defaultCurrency: Currency;
   defaultVatMode: VatMode;
   defaultLanguage: Language;

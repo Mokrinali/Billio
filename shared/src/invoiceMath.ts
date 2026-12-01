@@ -59,7 +59,9 @@ function discountAmount(base: number, discount: Discount): number {
   if (!discount.type || discount.value <= 0) return 0;
   if (discount.type === 'PERCENT') {
     if (discount.value > PERCENT_SCALE) throw new InvoiceMathError('ფასდაკლება 100%-ზე მეტია');
-    return mulDivRound(base, discount.value, PERCENT_SCALE);
+    // Round the amount after the discount (what the reader checks: 62.50 × 95% = 59.375 → 59.38),
+    // and derive the discount from it, so the two always add up to the base.
+    return base - mulDivRound(base, PERCENT_SCALE - discount.value, PERCENT_SCALE);
   }
   if (discount.value > base) throw new InvoiceMathError('ფასდაკლება თანხაზე მეტია');
   return discount.value;

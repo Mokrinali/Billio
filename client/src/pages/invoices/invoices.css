@@ -408,6 +408,12 @@
   font-weight: 700;
 }
 
+.preview__links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+}
+
 .preview__link {
   display: inline-flex;
   align-items: center;

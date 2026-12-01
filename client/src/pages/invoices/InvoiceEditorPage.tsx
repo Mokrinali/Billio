@@ -7,13 +7,13 @@ import {
   type ProductDto,
   type TermTemplateDto,
 } from '@billio/shared';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage } from '../../api.ts';
 import { Card } from '../../components/Card.tsx';
 import { EmptyState, Page } from '../../layout/Page.tsx';
 import { RequireCompany } from '../../layout/RequireCompany.tsx';
-import { InvoiceForm } from './InvoiceForm.tsx';
+import { InvoiceForm, type FollowUpAction } from './InvoiceForm.tsx';
 import { draftFromInvoice, newDraft, type InvoiceDraft } from './invoiceDraft.ts';
 import './invoices.css';
 
@@ -46,7 +46,13 @@ function EditorLoader({ activeCompanyId, invoiceId }: { activeCompanyId: number;
   const [error, setError] = useState<string | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const saved = (location.state as { saved?: string } | null)?.saved;
+  const state = location.state as { saved?: string; followUp?: { action: FollowUpAction; token: number } } | null;
+  const saved = state?.saved;
+  const followUp = state?.followUp;
+  // Forget the follow-up once started, so a page reload does not download or print again.
+  const onFollowUpDone = useCallback(() => {
+    navigate(location.pathname, { replace: true, state: { saved } });
+  }, [navigate, location.pathname, saved]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,9 +104,14 @@ function EditorLoader({ activeCompanyId, invoiceId }: { activeCompanyId: number;
     <InvoiceForm
       data={data}
       savedMessage={saved}
-      onSaved={(invoice: InvoiceDto, status: InvoiceInput['status']) => {
+      followUp={followUp}
+      onFollowUpDone={onFollowUpDone}
+      onSaved={(invoice: InvoiceDto, status: InvoiceInput['status'], action?: FollowUpAction) => {
         const message = status === 'DRAFT' ? `მონახაზი შენახულია: № ${invoice.number}` : `ინვოისი შენახულია: № ${invoice.number}`;
-        navigate(`/invoices/${invoice.id}/edit`, { replace: true, state: { saved: message } });
+        navigate(`/invoices/${invoice.id}/edit`, {
+          replace: true,
+          state: { saved: message, followUp: action ? { action, token: Date.now() } : undefined },
+        });
         if (invoiceId === invoice.id) {
           // Same page: reload its data so the form shows what the server saved.
           setData((current) => (current ? { ...current, invoice, draft: draftFromInvoice(invoice) } : current));
