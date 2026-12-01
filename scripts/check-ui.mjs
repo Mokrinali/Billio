@@ -419,6 +419,115 @@ try {
   check((await page.locator('.pill', { hasText: 'დაარქივებული' }).count()) === 0, 'customers: back to the active list');
   await page.screenshot({ path: path.join(shots, 'desktop-customers.png'), fullPage: true });
 
+  // ---------- Block 4: products ----------
+  await page.goto(BASE + '/products');
+  await page.getByText('პროდუქტები ჯერ არ არის').waitFor();
+  check(true, 'products: empty state');
+  const totalText = () => page.locator('.list-footer').textContent();
+
+  // Add by hand: bad price first
+  await page.locator('.page-header__actions').getByRole('button', { name: '+ პროდუქტის დამატება' }).click();
+  await dialog.getByLabel('დასახელება', { exact: true }).fill('კონსულტაცია');
+  await dialog.getByLabel('ერთეული', { exact: true }).selectOption('საათი');
+  await dialog.getByLabel('ფასი', { exact: true }).fill('ბევრი');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.getByText('ფასი ვერ წავიკითხე').waitFor();
+  check(true, 'products: unreadable price shows an error');
+  await dialog.getByLabel('ფასი', { exact: true }).fill('150,50');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await rows().filter({ hasText: 'კონსულტაცია' }).waitFor();
+  check((await rows().filter({ hasText: 'კონსულტაცია' }).textContent()).includes('150.50 ₾'), 'products: product added with price 150.50 ₾');
+
+  await page.locator('.page-header__actions').getByRole('button', { name: '+ პროდუქტის დამატება' }).click();
+  await dialog.getByLabel('დასახელება', { exact: true }).fill('ფილა');
+  await dialog.getByLabel('ერთეული', { exact: true }).selectOption({ label: 'სხვა (ჩაწერე)' });
+  await dialog.getByLabel('ერთეული (ჩაწერე)').fill('შეკვრა');
+  await dialog.getByLabel('ფასი', { exact: true }).fill('42');
+  await dialog.getByLabel('ვალუტა', { exact: true }).selectOption('EUR');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await rows().filter({ hasText: 'შეკვრა' }).waitFor();
+  check((await rows().filter({ hasText: 'ფილა' }).textContent()).includes('42.00 €'), 'products: custom unit and currency saved');
+
+  // Import a 50-row file with two broken rows
+  const ExcelJS = (await import('exceljs')).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Sheet1');
+  sheet.addRow(['დასახელება', 'ერთეული', 'ფასი', 'ვალუტა', 'დღგ', 'შენიშვნა']);
+  for (let i = 1; i <= 50; i++) sheet.addRow([`მასალა ${String(i).padStart(2, '0')}`, 'კგ', i * 1.5, null, i % 2 ? null : 'ემატება', null]);
+  sheet.addRow([null, 'ცალი', 5, null, null, null]);
+  sheet.addRow(['ცუდი ფასი', 'ცალი', 'ძვირი', null, null, null]);
+  const importFile = path.join(checkDir, 'import-50.xlsx');
+  await workbook.xlsx.writeFile(importFile);
+
+  await page.locator('.page-header__actions').getByRole('button', { name: 'იმპორტი' }).click();
+  await dialog.getByRole('heading', { name: 'იმპორტი Excel-იდან' }).waitFor();
+  await dialog.locator('input[aria-label="Excel ფაილის არჩევა"]').setInputFiles(importFile);
+  await dialog
+    .getByText('ახალი: 50')
+    .waitFor({ timeout: 10000 })
+    .catch(async (error) => {
+      console.log('DIALOG:', await dialog.textContent());
+      throw error;
+    });
+  check(await dialog.getByText('შეცდომა: 2').isVisible(), 'import: 50 new rows and 2 broken rows in the preview');
+  check(
+    (await dialog.getByText('სტრიქონი 52: დასახელება ცარიელია').isVisible()) && (await dialog.getByText(/სტრიქონი 53: ფასი ვერ წავიკითხე/).isVisible()),
+    'import: broken rows listed with their Excel row numbers',
+  );
+  check((await dialog.getByLabel('დასახელება *').inputValue()) === '0', 'import: columns matched automatically');
+  check((await totalText()) === 'სულ: 2', 'import: nothing saved before confirming');
+  await page.screenshot({ path: path.join(shots, 'desktop-import-preview.png') });
+  await dialog.getByRole('button', { name: 'იმპორტი (50)' }).click();
+  await dialog.getByText('იმპორტი დასრულდა').waitFor();
+  check(await dialog.getByText('დაემატა: 50').isVisible(), 'import: 50 products added');
+  await dialog.getByRole('button', { name: 'დახურვა' }).click();
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 52');
+  check(true, 'products: list shows 52 products');
+
+  // Export and import the same file back: everything unchanged
+  const [exportDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'ექსპორტი' }).click()]);
+  const exportFile = path.join(checkDir, exportDownload.suggestedFilename());
+  await exportDownload.saveAs(exportFile);
+  check(/^Billio-products-\d{4}-\d{2}-\d{2}\.xlsx$/.test(exportDownload.suggestedFilename()), `export: downloaded ${exportDownload.suggestedFilename()}`);
+  await page.locator('.page-header__actions').getByRole('button', { name: 'იმპორტი' }).click();
+  await dialog.locator('input[aria-label="Excel ფაილის არჩევა"]').setInputFiles(exportFile);
+  await dialog.getByText('უცვლელი: 52').waitFor();
+  check(
+    (await dialog.getByText('ახალი: 0').isVisible()) && (await dialog.getByText('განახლდება: 0').isVisible()),
+    'export -> import: all 52 rows unchanged',
+  );
+  check(await dialog.getByRole('button', { name: 'იმპორტი (0)' }).isDisabled(), 'export -> import: nothing to save');
+  await dialog.getByRole('button', { name: 'გაუქმება' }).click();
+  check((await totalText()) === 'სულ: 52', 'products: still 52 after the round trip');
+
+  // Template
+  await page.locator('.page-header__actions').getByRole('button', { name: 'იმპორტი' }).click();
+  const [templateDownload] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('link', { name: 'ნიმუშის ჩამოტვირთვა' }).click()]);
+  check(/products-template/.test(templateDownload.suggestedFilename()), `template: downloaded ${templateDownload.suggestedFilename()}`);
+  await dialog.getByRole('button', { name: 'გაუქმება' }).click();
+
+  // Search, edit, archive
+  await page.getByPlaceholder('ძებნა დასახელებით').fill('მასალა 1');
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 10');
+  check(true, 'products: search "მასალა 1" finds 10');
+  await page.getByPlaceholder('ძებნა დასახელებით').fill('');
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 52');
+  await page.getByRole('button', { name: 'კონსულტაცია' }).click();
+  check((await dialog.getByLabel('ფასი', { exact: true }).inputValue()) === '150.50', 'products: edit dialog is filled');
+  await dialog.getByLabel('ფასი', { exact: true }).fill('175');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => [...document.querySelectorAll('table.table tbody tr')].some((r) => r.textContent.includes('175.00 ₾')));
+  check(true, 'products: price edited');
+  await page.getByRole('button', { name: 'ფილა' }).click();
+  await dialog.getByRole('button', { name: 'დაარქივება' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'დაარქივება' }).click();
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 51');
+  check(true, 'products: archived product hidden');
+  await page.screenshot({ path: path.join(shots, 'desktop-products.png') });
+
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 
   // ---------- Phone widths ----------
@@ -428,7 +537,7 @@ try {
       await phone.goto(BASE + item.path);
       await phone.waitForSelector('h1');
       if (item.path === '/settings') await phone.locator('.number-preview').waitFor();
-      if (item.path === '/customers') await phone.locator('table.table').waitFor();
+      if (item.path === '/customers' || item.path === '/products') await phone.locator('table.table').waitFor();
       if (item.path === customerUrl) await phone.locator('.details').waitFor();
       const result = await overflow(phone);
       check(
@@ -467,6 +576,18 @@ try {
       await phone.getByRole('button', { name: '+ მყიდველის დამატება' }).first().click();
       await phone.locator('dialog[open]').waitFor();
       await phone.screenshot({ path: path.join(shots, 'phone-customer-dialog.png') });
+      await phone.goto(BASE + '/products');
+      await phone.locator('table.table').waitFor();
+      await phone.screenshot({ path: path.join(shots, 'phone-products.png') });
+      await phone.getByRole('button', { name: 'იმპორტი', exact: true }).click();
+      await phone.locator('dialog[open] input[aria-label="Excel ფაილის არჩევა"]').setInputFiles(importFile);
+      await phone.locator('dialog[open]').getByText('განახლდება:').waitFor();
+      const dialogOverflow = await phone.evaluate(() => {
+        const dlg = document.querySelector('dialog[open]');
+        return dlg.scrollWidth <= dlg.clientWidth + 1;
+      });
+      check(dialogOverflow, 'phone 375px: import dialog fits the screen width');
+      await phone.screenshot({ path: path.join(shots, 'phone-import.png') });
     }
     await phone.close();
   }

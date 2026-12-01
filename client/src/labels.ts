@@ -1,16 +1,12 @@
 // Georgian labels for values stored in English codes.
-import type { Currency, InvoiceTemplate, Language, VatMode } from '@billio/shared';
+import type { Currency, InvoiceTemplate, Language } from '@billio/shared';
+
+export { VAT_MODE_LABEL } from '@billio/shared';
 
 export const CURRENCY_LABEL: Record<Currency, string> = {
   GEL: '₾ ლარი',
   USD: '$ დოლარი',
   EUR: '€ ევრო',
-};
-
-export const VAT_MODE_LABEL: Record<VatMode, string> = {
-  INCLUDED: 'ფასი მოიცავს დღგ-ს',
-  ADDED: 'დღგ ემატება ფასს',
-  NONE: 'დღგ-ს არგადამხდელი',
 };
 
 export const LANGUAGE_LABEL: Record<Language, string> = {

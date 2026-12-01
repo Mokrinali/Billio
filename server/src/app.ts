@@ -5,6 +5,7 @@ import { bankAccountsRouter } from './routes/bankAccounts.ts';
 import { companiesRouter } from './routes/companies.ts';
 import { customersRouter } from './routes/customers.ts';
 import { filesRouter } from './routes/files.ts';
+import { productsRouter } from './routes/products.ts';
 import { settingsRouter } from './routes/settings.ts';
 
 export function createApp() {
@@ -21,6 +22,7 @@ export function createApp() {
   app.use('/api', companiesRouter);
   app.use('/api', bankAccountsRouter);
   app.use('/api', customersRouter);
+  app.use('/api', productsRouter);
   app.use('/api', filesRouter);
 
   app.use('/api', (_req, _res, next) => next(notFound('გვერდი')));

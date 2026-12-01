@@ -5,7 +5,7 @@ import { CustomerPage } from './pages/customers/CustomerPage.tsx';
 import { CustomersPage } from './pages/customers/CustomersPage.tsx';
 import { InvoicesPage } from './pages/InvoicesPage.tsx';
 import { NewInvoicePage } from './pages/NewInvoicePage.tsx';
-import { ProductsPage } from './pages/ProductsPage.tsx';
+import { ProductsPage } from './pages/products/ProductsPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
 
 export function App() {

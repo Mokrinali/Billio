@@ -53,7 +53,9 @@ export const api = {
   patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, json(body), 'application/json'),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, json(body), 'application/json'),
   delete: <T = void>(url: string) => request<T>('DELETE', url),
-  upload: <T>(url: string, file: File) => request<T>('PUT', url, file, file.type || 'application/octet-stream'),
+  /** Sends a file as the request body (PUT for replacing an image, POST for reading an import file). */
+  upload: <T>(url: string, file: File, method: 'PUT' | 'POST' = 'PUT') =>
+    request<T>(method, url, file, file.type || 'application/octet-stream'),
 };
 
 export function errorMessage(error: unknown): string {

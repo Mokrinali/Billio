@@ -1,6 +1,7 @@
 // Shapes of the JSON the server returns. Money is in minor units.
 import type { Currency } from './money.ts';
 import type { ImageKind, InvoiceTemplate, Language, TermKind, VatMode } from './constants.ts';
+import type { ProductInput } from './products.ts';
 
 export interface CompanyListItem {
   id: number;
@@ -86,6 +87,45 @@ export interface CustomerInput {
 /** Answer when another customer of the company already has the same tax ID (HTTP 409). */
 export interface DuplicateTaxIdBody extends ApiErrorBody {
   duplicate: { id: number; name: string; archived: boolean };
+}
+
+export interface ProductDto {
+  id: number;
+  companyId: number;
+  name: string;
+  unit: string;
+  /** Minor units */
+  price: number;
+  currency: Currency;
+  vatMode: VatMode;
+  note: string;
+  archived: boolean;
+  /** Invoice and quote lines that use this product. */
+  usageCount: number;
+}
+
+export interface SheetDto {
+  headers: string[];
+  rows: { row: number; cells: (string | number | null)[] }[];
+}
+
+export interface ImportResultRow {
+  /** Row number in the Excel file */
+  row: number;
+  status: 'create' | 'update' | 'unchanged' | 'error';
+  errors?: string[];
+  value?: ProductInput;
+  productId?: number;
+}
+
+export interface ProductImportResult {
+  rows: ImportResultRow[];
+  created: number;
+  updated: number;
+  unchanged: number;
+  failed: number;
+  /** False for a preview (dry run). */
+  saved: boolean;
 }
 
 export interface AppSettingsDto {
