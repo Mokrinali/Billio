@@ -1,0 +1,115 @@
+/* Small layout helpers shared by several pages. */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.form-grid__wide {
+  grid-column: 1 / -1;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.card-intro {
+  margin-bottom: var(--space-4);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill--primary {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+.pill--muted {
+  background: var(--status-draft-bg);
+  color: var(--status-draft-text);
+}
+
+/* Checkbox */
+.checkbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  min-height: var(--control-height);
+}
+
+.checkbox__input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.checkbox__label {
+  cursor: pointer;
+}
+
+.checkbox .field__message {
+  flex-basis: 100%;
+  padding-left: 30px;
+}
+
+/* Warning box, e.g. a duplicate tax ID */
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--status-overdue-bg);
+  color: var(--status-overdue-text);
+}
+
+.notice a {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* Inline link-looking button inside tables */
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--color-primary-dark);
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: 500;
+}

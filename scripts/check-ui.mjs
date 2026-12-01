@@ -304,15 +304,132 @@ try {
     'delete B: A becomes active',
   );
 
+  // ---------- Block 3: customers ----------
+  await page.goto(BASE + '/customers');
+  await page.getByText('მყიდველები ჯერ არ არის').waitFor();
+  check(true, 'customers: empty state');
+
+  const rows = () => page.locator('table.table tbody tr');
+  const dialog = page.locator('dialog[open]');
+
+  async function openNewCustomer() {
+    await page.locator('.page-header__actions').getByRole('button', { name: '+ მყიდველის დამატება' }).click();
+    await dialog.getByRole('heading', { name: 'ახალი მყიდველი' }).waitFor();
+  }
+
+  // Wrong tax ID is not saved
+  await openNewCustomer();
+  await dialog.getByLabel('სახელი', { exact: true }).fill('შპს ტოიოტა ცენტრი თეგეტა');
+  await dialog.getByLabel('საიდენტიფიკაციო კოდი').fill('12345');
+  await dialog.getByLabel('მისამართი').click();
+  await dialog.getByText('კოდი უნდა იყოს 9 ციფრი').waitFor();
+  check(true, 'customers: short tax ID shows an error under the field on leaving it');
+  await dialog.getByLabel('საიდენტიფიკაციო კოდი').fill('40500646A');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.getByText('მხოლოდ ციფრებს').waitFor();
+  check(await dialog.isVisible(), 'customers: tax ID with a letter is not saved, dialog stays open');
+
+  await dialog.getByLabel('საიდენტიფიკაციო კოდი').fill('405006461');
+  await dialog.getByLabel('მისამართი').fill('თბილისი, აღმაშენებლის 129');
+  await dialog.getByLabel('ტელეფონი').fill('+995 32 2 00 00 00');
+  await dialog.getByLabel('საკონტაქტო პირი').fill('გიორგი');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await rows().first().waitFor();
+  check((await rows().count()) === 1, 'customers: valid customer saved and listed');
+
+  // Same tax ID: warning, then save anyway
+  await openNewCustomer();
+  await dialog.getByLabel('სახელი', { exact: true }).fill('შპს ორეული');
+  await dialog.getByLabel('საიდენტიფიკაციო კოდი').fill('405006461');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.getByText('ამ კოდით უკვე არის მყიდველი').waitFor();
+  check((await rows().count()) === 1, 'customers: duplicate tax ID shows a warning and is not saved yet');
+  await dialog.getByRole('button', { name: 'მაინც შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelectorAll('table.table tbody tr').length === 2);
+  check(true, 'customers: duplicate saved after "save anyway"');
+
+  await openNewCustomer();
+  await dialog.getByLabel('სახელი', { exact: true }).fill('Wissol Petroleum');
+  await dialog.getByLabel('საიდენტიფიკაციო კოდი').fill('01001012345');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelectorAll('table.table tbody tr').length === 3);
+  check(true, 'customers: 11-digit personal number accepted');
+
+  // Search with partial text
+  const search = page.getByPlaceholder('ძებნა: სახელი ან ს/კ');
+  async function searchFor(text, expected) {
+    await search.fill(text);
+    await page
+      .waitForFunction(
+        (n) => (n === 0 ? !!document.querySelector('.empty-state') : document.querySelectorAll('table.table tbody tr').length === n),
+        expected,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
+    const count = (await page.locator('.empty-state').count()) > 0 ? 0 : await rows().count();
+    check(count === expected, `customers: search "${text}" -> ${count} (expected ${expected})`);
+  }
+  await searchFor('ტოიო', 1);
+  await searchFor('0064', 2);
+  await searchFor('wiss', 1);
+  await searchFor('010 010', 1);
+  await searchFor('ზზზ', 0);
+  await search.fill('');
+  await page.waitForFunction(() => document.querySelectorAll('table.table tbody tr').length === 3);
+
+  // Edit from the list
+  await rows().filter({ hasText: 'შპს ორეული' }).getByRole('button', { name: 'რედაქტირება' }).click();
+  await dialog.getByRole('heading', { name: 'მყიდველის რედაქტირება' }).waitFor();
+  check((await dialog.getByLabel('საიდენტიფიკაციო კოდი').inputValue()) === '405006461', 'customers: edit dialog is filled');
+  await dialog.getByLabel('სახელი', { exact: true }).fill('შპს ორეული 2');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await rows().filter({ hasText: 'შპს ორეული 2' }).waitFor();
+  check(true, 'customers: edit saved');
+
+  // Customer page and delete (no invoices)
+  await page.getByRole('link', { name: 'შპს ორეული 2' }).click();
+  await page.getByRole('heading', { level: 1, name: 'შპს ორეული 2' }).waitFor();
+  check(await page.getByText('ამ მყიდველს ინვოისები ჯერ არ აქვს').isVisible(), 'customer page: details and empty invoice list');
+  await page.locator('.page-header__actions').getByRole('button', { name: 'წაშლა' }).click();
+  await dialog.getByRole('button', { name: 'წაშლა' }).click();
+  await page.waitForURL('**/customers');
+  await page.waitForFunction(() => document.querySelectorAll('table.table tbody tr').length === 2);
+  check(true, 'customer page: customer without invoices deleted');
+
+  // Archive and restore
+  await page.getByRole('link', { name: 'Wissol Petroleum' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Wissol Petroleum' }).waitFor();
+  const customerUrl = page.url().replace(BASE, '');
+  await page.screenshot({ path: path.join(shots, 'desktop-customer.png'), fullPage: true });
+  await page.getByRole('button', { name: 'დაარქივება' }).click();
+  await dialog.getByRole('button', { name: 'დაარქივება' }).click();
+  await page.getByText('დაარქივებული მყიდველი').waitFor();
+  await page.getByRole('link', { name: '← მყიდველები' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('table.table tbody tr').length === 1);
+  check(true, 'customers: archived customer hidden from the list');
+  await page.getByLabel('დაარქივებულები').check();
+  await page.waitForFunction(() => document.querySelector('table.table tbody tr')?.textContent?.includes('Wissol'));
+  check(await page.locator('.pill', { hasText: 'დაარქივებული' }).isVisible(), 'customers: archived list shows it with a label');
+  await page.getByLabel('დაარქივებულები').uncheck();
+  await page.waitForFunction(() => document.querySelector('table.table tbody tr')?.textContent?.includes('ტოიოტა'));
+  check((await page.locator('.pill', { hasText: 'დაარქივებული' }).count()) === 0, 'customers: back to the active list');
+  await page.screenshot({ path: path.join(shots, 'desktop-customers.png'), fullPage: true });
+
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 
   // ---------- Phone widths ----------
   for (const width of [320, 375]) {
     const phone = await browser.newPage({ viewport: { width, height: 720 } });
-    for (const item of [...PAGES, { label: 'components', path: '/dev/components' }]) {
+    for (const item of [...PAGES, { label: 'customer', path: customerUrl }, { label: 'components', path: '/dev/components' }]) {
       await phone.goto(BASE + item.path);
       await phone.waitForSelector('h1');
       if (item.path === '/settings') await phone.locator('.number-preview').waitFor();
+      if (item.path === '/customers') await phone.locator('table.table').waitFor();
+      if (item.path === customerUrl) await phone.locator('.details').waitFor();
       const result = await overflow(phone);
       check(
         result.scrollWidth <= result.innerWidth && result.wide.length === 0,
@@ -339,6 +456,17 @@ try {
       await phone.goto(BASE + '/settings');
       await phone.locator('.number-preview').waitFor();
       await phone.screenshot({ path: path.join(shots, 'phone-settings.png'), fullPage: true });
+      await phone.goto(BASE + '/customers');
+      await phone.locator('table.table').waitFor();
+      await phone.screenshot({ path: path.join(shots, 'phone-customers.png'), fullPage: true });
+      await phone.goto(BASE + customerUrl);
+      await phone.locator('.details').waitFor();
+      await phone.screenshot({ path: path.join(shots, 'phone-customer.png'), fullPage: true });
+      await phone.goto(BASE + '/customers');
+      await phone.locator('table.table').waitFor();
+      await phone.getByRole('button', { name: '+ მყიდველის დამატება' }).first().click();
+      await phone.locator('dialog[open]').waitFor();
+      await phone.screenshot({ path: path.join(shots, 'phone-customer-dialog.png') });
     }
     await phone.close();
   }

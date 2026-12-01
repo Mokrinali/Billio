@@ -1,37 +1,11 @@
 import fs from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import type { Server } from 'node:http';
 import type { BankAccountDto, CompanyDto, CompanyListItem, NumberingDto, TermTemplateDto } from '@billio/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApp } from './app.ts';
-import { prisma } from './db.ts';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { uploadsDir } from './paths.ts';
+import { useTestApi } from './test/helpers.ts';
 
-let server: Server;
-let base: string;
-
-beforeAll(async () => {
-  server = createApp().listen(0, '127.0.0.1');
-  await new Promise<void>((resolve) => server.once('listening', resolve));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
-});
-
-afterAll(async () => {
-  await new Promise((resolve) => server.close(resolve));
-  await prisma.$disconnect();
-});
-
-async function call<T = unknown>(method: string, url: string, body?: unknown): Promise<{ status: number; body: T }> {
-  const isBinary = body instanceof Uint8Array;
-  const response = await fetch(base + url, {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': isBinary ? 'application/octet-stream' : 'application/json' },
-    body: body === undefined ? undefined : isBinary ? body : JSON.stringify(body),
-  });
-  const textBody = await response.text();
-  return { status: response.status, body: (textBody ? JSON.parse(textBody) : null) as T };
-}
+const { call, state } = useTestApi();
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 const SVG = new TextEncoder().encode('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>');
@@ -84,7 +58,7 @@ describe('two companies', () => {
     expect(logoA.body.logoUrl).toMatch(new RegExp(`^/api/files/company-${a.id}/logo-\\d+\\.png$`));
     expect(logoB.body.logoUrl).toMatch(new RegExp(`^/api/files/company-${b.id}/logo-\\d+\\.svg$`));
 
-    const served = await fetch(base.replace('/api', '') + logoB.body.logoUrl);
+    const served = await fetch(state.origin + logoB.body.logoUrl);
     expect(served.status).toBe(200);
     expect(served.headers.get('content-type')).toContain('image/svg+xml');
     expect(served.headers.get('content-security-policy')).toContain("default-src 'none'");
@@ -295,7 +269,7 @@ describe('validation', () => {
   });
 
   it('serves only files the server created', async () => {
-    const response = await fetch(base + '/files/..%2F..%2Fdata/billio.db');
+    const response = await fetch(state.base + '/files/..%2F..%2Fdata/billio.db');
     expect(response.status).toBe(404);
   });
 });

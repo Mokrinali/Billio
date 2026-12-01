@@ -9,11 +9,13 @@ interface DialogProps {
   /** Makes the dialog a form; Enter submits it. */
   onSubmit?: () => void;
   onClose: () => void;
+  /** Wider window for forms with several columns. */
+  wide?: boolean;
   children?: ReactNode;
 }
 
 /** Modal window built on the native <dialog> element (focus trap and Escape come for free). */
-export function Dialog({ open, title, description, actions, onSubmit, onClose, children }: DialogProps) {
+export function Dialog({ open, title, description, actions, onSubmit, onClose, wide, children }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -43,7 +45,7 @@ export function Dialog({ open, title, description, actions, onSubmit, onClose, c
   return (
     <dialog
       ref={dialogRef}
-      className="dialog"
+      className={wide ? 'dialog dialog--wide' : 'dialog'}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {

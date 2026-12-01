@@ -1,7 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './layout/AppLayout.tsx';
 import { ComponentsPreviewPage } from './pages/ComponentsPreviewPage.tsx';
-import { CustomersPage } from './pages/CustomersPage.tsx';
+import { CustomerPage } from './pages/customers/CustomerPage.tsx';
+import { CustomersPage } from './pages/customers/CustomersPage.tsx';
 import { InvoicesPage } from './pages/InvoicesPage.tsx';
 import { NewInvoicePage } from './pages/NewInvoicePage.tsx';
 import { ProductsPage } from './pages/ProductsPage.tsx';
@@ -15,6 +16,7 @@ export function App() {
         <Route path="invoices" element={<InvoicesPage />} />
         <Route path="invoices/new" element={<NewInvoicePage />} />
         <Route path="customers" element={<CustomersPage />} />
+        <Route path="customers/:id" element={<CustomerPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         {/* Developer-only preview of the shared components. Not in the menu, not in production. */}

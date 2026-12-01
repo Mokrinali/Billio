@@ -1,0 +1,43 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Card } from '../components/Card.tsx';
+import { useCompanies } from '../CompanyContext.tsx';
+import { EmptyState, Page } from './Page.tsx';
+
+/** Renders its children with the active company id, or a prompt to add a company first. */
+export function RequireCompany({ title, children }: { title: string; children: (companyId: number) => ReactNode }) {
+  const { activeCompanyId, loading, error } = useCompanies();
+
+  if (loading) {
+    return (
+      <Page title={title}>
+        <p className="muted">იტვირთება…</p>
+      </Page>
+    );
+  }
+  if (error) {
+    return (
+      <Page title={title}>
+        <Card>
+          <EmptyState title="მონაცემები ვერ ჩაიტვირთა" text={error} />
+        </Card>
+      </Page>
+    );
+  }
+  if (activeCompanyId === null) {
+    return (
+      <Page title={title}>
+        <Card>
+          <div className="empty-state">
+            <p className="empty-state__title">ჯერ დაამატე კომპანია</p>
+            <p className="empty-state__text">მყიდველები და ინვოისები კომპანიას ეკუთვნის.</p>
+            <Link to="/settings" className="button button--primary">
+              კომპანიის დამატება
+            </Link>
+          </div>
+        </Card>
+      </Page>
+    );
+  }
+  return <>{children(activeCompanyId)}</>;
+}

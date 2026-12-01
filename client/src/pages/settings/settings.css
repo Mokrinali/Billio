@@ -1,45 +1,3 @@
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
-  gap: var(--space-4);
-}
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.muted {
-  color: var(--color-text-muted);
-}
-
-.card-intro {
-  margin-bottom: var(--space-4);
-}
-
-.button-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.pill--primary {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-dark);
-}
-
 /* Nested block inside a card, e.g. one bank account */
 .sub-card {
   display: flex;
@@ -121,32 +79,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
   gap: var(--space-6);
-}
-
-/* Checkbox */
-.checkbox {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 10px;
-  min-height: var(--control-height);
-}
-
-.checkbox__input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--color-primary);
-  cursor: pointer;
-}
-
-.checkbox__label {
-  cursor: pointer;
-}
-
-.checkbox .field__message {
-  flex-basis: 100%;
-  padding-left: 30px;
 }
 
 /* Numbering preview */

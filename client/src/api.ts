@@ -6,6 +6,8 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly field?: string,
+    /** The full error reply, for errors that carry extra data. */
+    public readonly body?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -33,7 +35,12 @@ async function request<T>(method: string, url: string, body?: BodyInit, contentT
   }
   if (!response.ok) {
     const error = data as Partial<ApiErrorBody> | null;
-    throw new ApiError(error?.error ?? 'შეცდომა. სცადე თავიდან.', response.status, error?.field);
+    throw new ApiError(
+      error?.error ?? 'შეცდომა. სცადე თავიდან.',
+      response.status,
+      error?.field,
+      (data ?? undefined) as Record<string, unknown> | undefined,
+    );
   }
   return data as T;
 }

@@ -10,6 +10,7 @@ import '@fontsource/space-grotesk/700.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './components/components.css';
+import './styles/utilities.css';
 import './layout/layout.css';
 
 import { StrictMode } from 'react';

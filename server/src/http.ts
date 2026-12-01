@@ -7,6 +7,8 @@ export class HttpError extends Error {
     public readonly status: number,
     message: string,
     public readonly field?: string,
+    /** Extra JSON fields sent with the error, e.g. the conflicting record. */
+    public readonly extra?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -35,7 +37,7 @@ export function idParam(value: unknown): number {
 
 export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   if (error instanceof HttpError) {
-    res.status(error.status).json({ error: error.message, field: error.field });
+    res.status(error.status).json({ ...error.extra, error: error.message, field: error.field });
     return;
   }
   if (error?.type === 'entity.too.large') {

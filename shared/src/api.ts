@@ -58,6 +58,36 @@ export interface TermTemplateDto {
   text: string;
 }
 
+export interface CustomerDto {
+  id: number;
+  companyId: number;
+  name: string;
+  taxId: string;
+  address: string;
+  phone: string;
+  email: string;
+  contactPerson: string;
+  note: string;
+  archived: boolean;
+  /** Invoices issued to this customer (deleted ones included, since they keep the customer). */
+  invoiceCount: number;
+}
+
+export interface CustomerInput {
+  name: string;
+  taxId: string;
+  address: string;
+  phone: string;
+  email: string;
+  contactPerson: string;
+  note: string;
+}
+
+/** Answer when another customer of the company already has the same tax ID (HTTP 409). */
+export interface DuplicateTaxIdBody extends ApiErrorBody {
+  duplicate: { id: number; name: string; archived: boolean };
+}
+
 export interface AppSettingsDto {
   activeCompanyId: number | null;
 }

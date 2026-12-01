@@ -3,6 +3,7 @@ import { prisma } from './db.ts';
 import { errorHandler, notFound } from './http.ts';
 import { bankAccountsRouter } from './routes/bankAccounts.ts';
 import { companiesRouter } from './routes/companies.ts';
+import { customersRouter } from './routes/customers.ts';
 import { filesRouter } from './routes/files.ts';
 import { settingsRouter } from './routes/settings.ts';
 
@@ -19,6 +20,7 @@ export function createApp() {
   app.use('/api', settingsRouter);
   app.use('/api', companiesRouter);
   app.use('/api', bankAccountsRouter);
+  app.use('/api', customersRouter);
   app.use('/api', filesRouter);
 
   app.use('/api', (_req, _res, next) => next(notFound('გვერდი')));
