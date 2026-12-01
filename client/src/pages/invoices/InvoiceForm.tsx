@@ -8,8 +8,12 @@ import {
   type CustomerDto,
   type InvoiceDto,
   type InvoiceInput,
+  type ActDto,
+  type QuoteDto,
+  type QuoteInput,
 } from '@billio/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
@@ -24,7 +28,7 @@ import { TextAreaField } from '../../components/TextAreaField.tsx';
 import { Page } from '../../layout/Page.tsx';
 import { CustomerFormDialog } from '../customers/CustomerFormDialog.tsx';
 import type { EditorData } from './InvoiceEditorPage.tsx';
-import { downloadInvoicePdf, printInvoice } from './invoiceFiles.ts';
+import { downloadPdf, printDocument } from './invoiceFiles.ts';
 import { InvoicePreview } from './InvoicePreview.tsx';
 import { draftLineIndex, evaluate, hasErrors, toInput, type InvoiceDraft, type LineErrors } from './invoiceDraft.ts';
 import { LineItems } from './LineItems.tsx';
@@ -42,7 +46,8 @@ const LANGUAGE_OPTIONS = LANGUAGES.map((value) => ({ value, label: { KA: 'ქა
 
 type FieldErrors = Partial<Record<'number' | 'date' | 'dueDate' | 'customerId' | 'bankAccountId' | 'items', string>>;
 
-export type FollowUpAction = 'pdf' | 'print';
+/** Done after saving: download the PDF, print, or (quotes) turn into an invoice. */
+export type FollowUpAction = 'pdf' | 'print' | 'convert';
 
 interface InvoiceFormProps {
   data: EditorData;
@@ -50,16 +55,21 @@ interface InvoiceFormProps {
   /** A PDF or print requested together with saving; `token` makes each request unique. */
   followUp?: { action: FollowUpAction; token: number };
   onFollowUpDone: () => void;
-  onSaved: (invoice: InvoiceDto, status: InvoiceInput['status'], followUp?: FollowUpAction) => void;
+  onSaved: (document: InvoiceDto | QuoteDto, status: InvoiceInput['status'], followUp?: FollowUpAction) => void;
   /** Status or payments changed outside the form (the form's text stays as typed). */
   onInvoiceChanged: (invoice: InvoiceDto) => void;
 }
 
 export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSaved, onInvoiceChanged }: InvoiceFormProps) {
-  const { company, products, accounts, paymentTerms, deliveryTerms, invoice } = data;
+  const { company, products, accounts, paymentTerms, deliveryTerms, invoice, quote } = data;
+  const isQuote = data.kind === 'quote';
+  /** The saved invoice or quote shown in this form, or null for a new one. */
+  const savedDoc = isQuote ? quote : invoice;
+  const basePath = isQuote ? 'quotes' : 'invoices';
+  const navigate = useNavigate();
   const [draft, setDraft] = useState<InvoiceDraft>(data.draft);
   const [customers, setCustomers] = useState<CustomerDto[]>(data.customers);
-  const [customerText, setCustomerText] = useState(() => customers.find((c) => c.id === data.draft.customerId)?.name ?? invoice?.customerName ?? '');
+  const [customerText, setCustomerText] = useState(() => customers.find((c) => c.id === data.draft.customerId)?.name ?? savedDoc?.customerName ?? '');
   const [customerDialog, setCustomerDialog] = useState(false);
   const [editingNumber, setEditingNumber] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -118,7 +128,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
 
   const selectedCustomer = customers.find((c) => c.id === draft.customerId);
   const autoNumber = draft.number === null;
-  const shownNumber = draft.number ?? (invoice ? invoice.number : data.nextNumber);
+  const shownNumber = draft.number ?? (savedDoc ? savedDoc.number : data.nextNumber);
 
   /** Saves; `followUp` (PDF or print) runs once the saved invoice is on screen. */
   const save = async (status: InvoiceInput['status'], followUp?: FollowUpAction, confirmed = false) => {
@@ -141,10 +151,13 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
 
     setSaving(status);
     try {
-      const body = toInput(draft, status, evaluation);
-      const saved = invoice
-        ? await api.put<InvoiceDto>(`/invoices/${invoice.id}`, body)
-        : await api.post<InvoiceDto>(`/companies/${company.id}/invoices`, body);
+      const input = toInput(draft, status, evaluation);
+      // A quote has "valid until" where an invoice has status and due date.
+      const { status: _status, dueDate, ...common } = input;
+      const body: InvoiceInput | QuoteInput = isQuote ? { ...common, validUntil: dueDate } : input;
+      const saved = savedDoc
+        ? await api.put<InvoiceDto | QuoteDto>(`/${basePath}/${savedDoc.id}`, body)
+        : await api.post<InvoiceDto | QuoteDto>(`/companies/${company.id}/${basePath}`, body);
       setFieldErrors({});
       onSaved(saved, status, followUp);
     } catch (e) {
@@ -153,8 +166,8 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
       if (match) {
         const index = draftLineIndex(evaluation, Number(match[1]));
         if (index !== undefined) setServerLineErrors({ [index]: { [match[2]!]: errorMessage(e) } });
-      } else if (field && ['number', 'date', 'dueDate', 'customerId', 'bankAccountId', 'items'].includes(field)) {
-        setFieldErrors({ [field]: errorMessage(e) });
+      } else if (field && ['number', 'date', 'dueDate', 'validUntil', 'customerId', 'bankAccountId', 'items'].includes(field)) {
+        setFieldErrors({ [field === 'validUntil' ? 'dueDate' : field]: errorMessage(e) });
       }
       setBanner({ kind: 'error', text: errorMessage(e) });
     } finally {
@@ -166,14 +179,17 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.draft);
 
-  const runDocumentAction = async (action: FollowUpAction, invoiceId: number) => {
+  const runDocumentAction = async (action: FollowUpAction, documentId: number) => {
     setDocumentBusy(action);
     try {
       if (action === 'pdf') {
-        const name = await downloadInvoicePdf(invoiceId);
+        const name = await downloadPdf(`/${basePath}/${documentId}`);
         setBanner({ kind: 'success', text: `PDF ჩამოიტვირთა: ${name}` });
+      } else if (action === 'print') {
+        await printDocument(`/${basePath}/${documentId}`);
       } else {
-        await printInvoice(invoiceId);
+        const created = await api.post<InvoiceDto>(`/quotes/${documentId}/convert`, {});
+        navigate(`/invoices/${created.id}/edit`, { state: { saved: `ინვოისი შეიქმნა წინადადებიდან: № ${created.number}` } });
       }
     } catch (e) {
       setBanner({ kind: 'error', text: errorMessage(e) });
@@ -184,29 +200,53 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
 
   // The document always shows what is on screen: unsaved changes are saved first.
   const documentAction = (action: FollowUpAction) => {
-    if (invoice && !dirty) {
-      void runDocumentAction(action, invoice.id);
+    if (savedDoc && !dirty) {
+      void runDocumentAction(action, savedDoc.id);
       return;
     }
     void save(invoice?.status === 'DRAFT' ? 'DRAFT' : 'SENT', action);
   };
 
-  // A follow-up requested before saving runs once the saved invoice has loaded.
+  // A follow-up requested before saving runs once the saved document has loaded.
   const handledFollowUp = useRef<number | null>(null);
   useEffect(() => {
-    if (!followUp || !invoice || handledFollowUp.current === followUp.token) return;
+    if (!followUp || !savedDoc || handledFollowUp.current === followUp.token) return;
     handledFollowUp.current = followUp.token;
     onFollowUpDone();
-    void runDocumentAction(followUp.action, invoice.id);
-    // runDocumentAction only uses setters and the invoice id passed in.
-  }, [followUp, invoice, onFollowUpDone]);
+    void runDocumentAction(followUp.action, savedDoc.id);
+    // runDocumentAction only uses setters and the id passed in.
+  }, [followUp, savedDoc, onFollowUpDone]);
 
-  const title = invoice ? `ინვოისი № ${invoice.number}` : 'ახალი ინვოისი';
-  const subtitle = invoice
-    ? invoice.status === 'DRAFT'
-      ? 'მონახაზი'
-      : 'შენახული ინვოისი'
-    : 'ნომერი და თარიღი ავტომატურად ივსება';
+  const createAct = async () => {
+    if (!invoice) return;
+    setDocumentBusy('pdf');
+    try {
+      const act = await api.post<ActDto>(`/invoices/${invoice.id}/act`, {});
+      navigate(`/acts/${act.id}`, { state: { saved: `აქტი შეიქმნა: № ${act.number}` } });
+    } catch (e) {
+      setBanner({ kind: 'error', text: errorMessage(e) });
+      setDocumentBusy(null);
+    }
+  };
+
+  const title = isQuote
+    ? quote
+      ? `კომერციული წინადადება № ${quote.number}`
+      : 'ახალი კომერციული წინადადება'
+    : invoice
+      ? `ინვოისი № ${invoice.number}`
+      : 'ახალი ინვოისი';
+  const subtitle = isQuote
+    ? quote
+      ? quote.expired
+        ? 'ვადაგასული წინადადება'
+        : 'შენახული წინადადება'
+      : 'ნომერი და თარიღი ავტომატურად ივსება'
+    : invoice
+      ? invoice.status === 'DRAFT'
+        ? 'მონახაზი'
+        : 'შენახული ინვოისი'
+      : 'ნომერი და თარიღი ავტომატურად ივსება';
 
   return (
     <Page
@@ -214,9 +254,16 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
       subtitle={subtitle}
       actions={
         <>
-          <Button variant="secondary" disabled={busy} onClick={() => void save('DRAFT')}>
-            {saving === 'DRAFT' ? 'ინახება…' : 'მონახაზად შენახვა'}
-          </Button>
+          {!isQuote && (
+            <Button variant="secondary" disabled={busy} onClick={() => void save('DRAFT')}>
+              {saving === 'DRAFT' ? 'ინახება…' : 'მონახაზად შენახვა'}
+            </Button>
+          )}
+          {isQuote && !quote?.invoice && (
+            <Button variant="secondary" disabled={busy} onClick={() => documentAction('convert')}>
+              ინვოისად გადაქცევა
+            </Button>
+          )}
           <Button disabled={busy} onClick={() => void save('SENT')}>
             {saving === 'SENT' ? 'ინახება…' : 'შენახვა'}
           </Button>
@@ -247,10 +294,10 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
             <div className="form-grid editor__header">
               <div className="field">
                 <span className="field__label" id="number-label">
-                  ინვოისის ნომერი {!invoice && autoNumber && <span className="badge-auto">ავტო</span>}
+                  {isQuote ? 'წინადადების ნომერი' : 'ინვოისის ნომერი'} {!savedDoc && autoNumber && <span className="badge-auto">ავტო</span>}
                 </span>
-                {/* A saved invoice keeps its number read-only until "შეცვლა" is pressed. */}
-                {editingNumber || (!invoice && !autoNumber) ? (
+                {/* A saved document keeps its number read-only until "შეცვლა" is pressed. */}
+                {editingNumber || (!savedDoc && !autoNumber) ? (
                   <>
                     <input
                       className={fieldErrors.number ? 'control control--invalid' : 'control'}
@@ -261,7 +308,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
                     <p className={fieldErrors.number ? 'field__message field__message--error' : 'field__message field__message--warning'}>
                       {fieldErrors.number ?? 'ხელით შეცვლილი ნომერი. დარწმუნდი, რომ არ მეორდება.'}
                     </p>
-                    {!invoice && (
+                    {!savedDoc && (
                       <button
                         type="button"
                         className="link-button link-button--small"
@@ -289,20 +336,20 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
                         შეცვლა
                       </button>
                     </div>
-                    <p className="field__message">{invoice ? 'შენახული ნომერი' : 'შემდეგი თავისუფალი ნომერი, მიენიჭება შენახვისას'}</p>
+                    <p className="field__message">{savedDoc ? 'შენახული ნომერი' : 'შემდეგი თავისუფალი ნომერი, მიენიჭება შენახვისას'}</p>
                   </>
                 )}
               </div>
               <DateField
                 label="თარიღი"
-                badge={invoice ? undefined : 'ავტო'}
+                badge={savedDoc ? undefined : 'ავტო'}
                 value={draft.date}
                 onChange={(date) => set({ date })}
                 hint="დღევანდელი, შეცვლა შესაძლებელია"
                 error={fieldErrors.date}
               />
               <DateField
-                label="გადახდის ვადა"
+                label={isQuote ? 'ძალაშია -მდე' : 'გადახდის ვადა'}
                 value={draft.dueDate}
                 optional
                 onChange={(dueDate) => set({ dueDate })}
@@ -415,6 +462,36 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
               </div>
             </Card>
           )}
+          {invoice && invoice.status !== 'DRAFT' && (
+            <Card title="დაკავშირებული დოკუმენტები">
+              <div className="stack linked-docs">
+                {invoice.quote && (
+                  <p>
+                    <span className="muted">წინადადება: </span>
+                    <Link to={`/quotes/${invoice.quote.id}/edit`}>№ {invoice.quote.number}</Link>
+                  </p>
+                )}
+                {invoice.act ? (
+                  <p>
+                    <span className="muted">მიღება-ჩაბარების აქტი: </span>
+                    <Link to={`/acts/${invoice.act.id}`}>№ {invoice.act.number}</Link>
+                  </p>
+                ) : (
+                  <Button variant="secondary" disabled={busy} onClick={() => void createAct()}>
+                    მიღება-ჩაბარების აქტის შექმნა
+                  </Button>
+                )}
+              </div>
+            </Card>
+          )}
+          {quote?.invoice && (
+            <Card title="ინვოისი">
+              <p className="linked-docs">
+                <span className="muted">ამ წინადადებიდან შეიქმნა: </span>
+                <Link to={`/invoices/${quote.invoice.id}/edit`}>ინვოისი № {quote.invoice.number}</Link>
+              </p>
+            </Card>
+          )}
           <TotalsCard
             totals={evaluation.totals}
             currency={draft.currency}
@@ -431,7 +508,8 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
             evaluation={evaluation}
             number={shownNumber}
             customerName={selectedCustomer?.name ?? ''}
-            documentUrl={invoice && !dirty ? `/api/invoices/${invoice.id}/document` : undefined}
+            documentUrl={savedDoc && !dirty ? `/api/${basePath}/${savedDoc.id}/document` : undefined}
+            kind={data.kind}
           />
         </aside>
       </div>

@@ -5,6 +5,7 @@ import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { useCompanies } from '../../CompanyContext.tsx';
 import { EmptyState, Page } from '../../layout/Page.tsx';
+import { ActTemplateCard } from './ActTemplateCard.tsx';
 import { BankAccountsCard } from './BankAccountsCard.tsx';
 import { CompaniesCard } from './CompaniesCard.tsx';
 import { DefaultsCard } from './DefaultsCard.tsx';
@@ -124,9 +125,12 @@ function CompanySettings({ companyId }: { companyId: number }) {
       <RequisitesCard company={company} onPatch={patch} />
       <BankAccountsCard companyId={company.id} />
       <NumberingCard companyId={company.id} />
+      <NumberingCard companyId={company.id} docType="QUOTE" />
+      <NumberingCard companyId={company.id} docType="ACT" />
       <SignatureCard company={company} onPatch={patch} onUpload={uploadImage} onDelete={deleteImage} />
       <TemplateCard company={company} onPatch={patch} />
       <DefaultsCard key={termsVersion} company={company} onPatch={patch} />
+      <ActTemplateCard company={company} onPatch={patch} />
       <TermTemplatesCard
         companyId={company.id}
         onChanged={async () => {

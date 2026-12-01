@@ -66,6 +66,7 @@ const { chromium } = await import('playwright');
 const PAGES = [
   { label: 'ინვოისები', path: '/invoices', title: 'ინვოისები' },
   { label: 'ახალი ინვოისი', path: '/invoices/new', title: 'ახალი ინვოისი' },
+  { label: 'წინადადებები', path: '/quotes', title: 'კომერციული წინადადებები' },
   { label: 'მყიდველები', path: '/customers', title: 'მყიდველები' },
   { label: 'პროდუქტები', path: '/products', title: 'პროდუქტები და სერვისები' },
   { label: 'პარამეტრები', path: '/settings', title: 'პარამეტრები' },
@@ -219,19 +220,20 @@ try {
   check(true, 'settings: wrong file type is refused');
 
   // Numbering preview
-  const prefix = page.getByLabel('პრეფიქსი', { exact: true });
+  const invoiceNumbering = () => page.locator('.card', { hasText: 'ინვოისის ნუმერაცია' });
+  const prefix = invoiceNumbering().getByLabel('პრეფიქსი', { exact: true });
   await prefix.fill('INV-2026-');
-  check((await page.locator('.number-preview__value').textContent()) === 'INV-2026-0001', 'settings: number preview updates while typing');
+  check((await invoiceNumbering().locator('.number-preview__value').textContent()) === 'INV-2026-0001', 'settings: number preview updates while typing');
   await prefix.blur();
-  await fillAndSave(page, 'შემდეგი ნომერი', '132');
-  check((await page.locator('.number-preview__value').textContent()) === 'INV-2026-0132', 'settings: number preview after saving');
-  await page.getByLabel('ნუმერაცია ყოველი წლის დასაწყისში განულდეს').check();
-  await page.locator('.checkbox', { hasText: 'განულდეს' }).getByText('შენახულია ✓').waitFor();
+  await fillAndSave(invoiceNumbering(), 'შემდეგი ნომერი', '132');
+  check((await invoiceNumbering().locator('.number-preview__value').textContent()) === 'INV-2026-0132', 'settings: number preview after saving');
+  await invoiceNumbering().getByLabel('ნუმერაცია ყოველი წლის დასაწყისში განულდეს').check();
+  await invoiceNumbering().locator('.checkbox', { hasText: 'განულდეს' }).getByText('შენახულია ✓').waitFor();
   check(true, 'settings: yearly reset saved');
   const year = new Date().getFullYear();
-  await fillAndSave(page, 'პრეფიქსი', 'INV-{YYYY}-');
+  await fillAndSave(invoiceNumbering(), 'პრეფიქსი', 'INV-{YYYY}-');
   check(
-    (await page.locator('.number-preview__value').textContent()) === `INV-${year}-0132`,
+    (await invoiceNumbering().locator('.number-preview__value').textContent()) === `INV-${year}-0132`,
     'settings: {YYYY} in the prefix shows the current year',
   );
 
@@ -283,7 +285,7 @@ try {
   check(aLogo === logoA, 'switch to A: A\'s own logo shown');
   check(aAccounts === 0, `switch to A: B's bank account not shown (${aAccounts})`);
   check(aTemplate === 'კლასიკური', `switch to A: A keeps its own template (${aTemplate})`);
-  check((await page.locator('.number-preview__value').textContent()) === `INV-${new Date().getFullYear()}-0132`, 'switch to A: A keeps its own numbering');
+  check((await invoiceNumbering().locator('.number-preview__value').textContent()) === `INV-${new Date().getFullYear()}-0132`, 'switch to A: A keeps its own numbering');
 
   // Reload keeps the active company and data
   await page.reload();
@@ -301,7 +303,7 @@ try {
   await page.locator('.sub-card').first().waitFor();
   check(
     (await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).inputValue()) === '205123456' &&
-      (await page.locator('.number-preview__value').textContent()) === 'INV-0001',
+      (await invoiceNumbering().locator('.number-preview__value').textContent()) === 'INV-0001',
     'switch to B: B\'s requisites and numbering shown',
   );
 
@@ -1016,6 +1018,118 @@ try {
   await page.locator('.card', { hasText: 'ინვოისები' }).getByRole('link', { name: 'LATE-1' }).waitFor();
   check(true, 'customer page: shows the customer\'s invoices');
 
+  // ---------- Block 8: quote -> invoice -> act ----------
+  await page.goto(BASE + '/quotes');
+  await page.getByText('წინადადებები ჯერ არ არის').waitFor();
+  check(true, 'quotes: empty state');
+  await page.locator('.page-header__actions').getByRole('link', { name: '+ ახალი წინადადება' }).click();
+  await page.getByRole('heading', { level: 1, name: 'ახალი კომერციული წინადადება' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('[aria-labelledby="number-label"]')?.value === 'QT-0001');
+  check(await page.getByLabel(/^ძალაშია -მდე/).isVisible(), 'quote: own numbering QT-0001 and a "valid until" field');
+  await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).fill('ტოიო');
+  await page.getByRole('option', { name: /შპს ტოიოტა ცენტრი თეგეტა/ }).click();
+  await page.getByLabel('1. დასახელება').fill('MP90 ECO XTREME 5 L');
+  await page.getByLabel('1. რაოდენობა').fill('8');
+  await page.getByLabel('1. ფასი').fill('900');
+  await page.getByLabel('დღგ', { exact: true }).selectOption('ADDED');
+  await page.getByLabel(/^ძალაშია -მდე/).fill(isoToDisplay(isoDay(14)));
+  check((await total('total')) === '8,496.00 ₾', 'quote: totals work like an invoice (8,496.00 ₾)');
+  check((await page.locator('.preview__title').textContent()).startsWith('კომერციული წინადადება'), 'quote: preview says "კომერციული წინადადება"');
+  await page.getByRole('button', { name: 'შენახვა', exact: true }).click();
+  await page.waitForURL(/\/quotes\/\d+\/edit$/);
+  await page.getByText('წინადადება შენახულია: № QT-0001').waitFor();
+  check(true, 'quote: saved as QT-0001');
+
+  const [quotePdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  check(quotePdf.suggestedFilename() === 'Quote_QT-0001_შპს ტოიოტა ცენტრი თეგეტა.pdf', `quote: PDF ${quotePdf.suggestedFilename()}`);
+
+  // One click: invoice with everything from the quote
+  await page.getByRole('button', { name: 'ინვოისად გადაქცევა' }).click();
+  await page.waitForURL(/\/invoices\/\d+\/edit$/);
+  await page.getByText(/ინვოისი შეიქმნა წინადადებიდან: № INV-\d{4}-\d{4}/).waitFor();
+  const convertedNumber = (await page.getByRole('heading', { level: 1 }).textContent()).replace('ინვოისი № ', '');
+  check(
+    (await total('total')) === '8,496.00 ₾' && (await page.getByLabel('1. დასახელება').inputValue()) === 'MP90 ECO XTREME 5 L',
+    `quote -> invoice: ${convertedNumber} with the same lines and total`,
+  );
+  check(await page.locator('.linked-docs').getByRole('link', { name: '№ QT-0001' }).isVisible(), 'invoice page: shows the quote it came from');
+
+  // One click: acceptance act from the invoice
+  await page.getByRole('button', { name: 'მიღება-ჩაბარების აქტის შექმნა' }).click();
+  await page.waitForURL(/\/acts\/\d+$/);
+  await page.getByText('აქტი შეიქმნა: № ACT-0001').waitFor();
+  check((await page.locator('[data-act-total]').textContent()) === '8,496.00 ₾', 'act: same total 8,496.00 ₾');
+  check((await page.locator('[data-act-text]').textContent()).includes(convertedNumber), 'act: text names the invoice');
+  const actUrl = page.url().replace(BASE, '');
+  const [actPdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  check(actPdf.suggestedFilename() === 'Act_ACT-0001_შპს ტოიოტა ცენტრი თეგეტა.pdf', `act: PDF ${actPdf.suggestedFilename()}`);
+  await page.getByRole('button', { name: 'ბეჭდვა' }).click();
+  await page.frameLocator('iframe[data-print-frame]').locator('main.page').waitFor({ state: 'attached' });
+  check(true, 'act: print frame holds the act');
+
+  await page.getByRole('link', { name: `№ ${convertedNumber}` }).click();
+  await page.locator('.linked-docs').getByRole('link', { name: '№ ACT-0001' }).waitFor();
+  check(true, 'invoice page: shows its act');
+  await page.locator('.linked-docs').getByRole('link', { name: '№ QT-0001' }).click();
+  await page.locator('.card', { hasText: 'ამ წინადადებიდან შეიქმნა' }).getByRole('link', { name: `ინვოისი № ${convertedNumber}` }).waitFor();
+  check((await page.getByRole('button', { name: 'ინვოისად გადაქცევა' }).count()) === 0, 'quote page: shows the invoice made from it and cannot convert again');
+
+  // The three PDFs side by side, rendered to images for review
+  const quoteId = Number(page.url().match(/\/quotes\/(\d+)/)[1]);
+  const actId = Number(actUrl.match(/\/acts\/(\d+)/)[1]);
+  const convertedId = (await api('GET', `/companies/${companyId}/invoices?q=${encodeURIComponent(convertedNumber)}`))[0].id;
+  const pdfRenderer = await browser.newPage({ viewport: { width: 1000, height: 1400 } });
+  await pdfRenderer.goto(BASE + '/invoices');
+  const docTexts = {};
+  for (const [name, url] of [
+    ['quote', `/api/quotes/${quoteId}/pdf`],
+    ['invoice', `/api/invoices/${convertedId}/pdf`],
+    ['act', `/api/acts/${actId}/pdf`],
+  ]) {
+    docTexts[name] = await pdfRenderer.evaluate(
+      async ({ pdfjsUrl, url }) => {
+        const pdfjs = await import(pdfjsUrl);
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfjsUrl.replace('pdf.mjs', 'pdf.worker.mjs');
+        const pdf = await pdfjs.getDocument({ data: await (await fetch(url)).arrayBuffer() }).promise;
+        const pdfPage = await pdf.getPage(1);
+        const viewport = pdfPage.getViewport({ scale: 1.5 });
+        document.body.innerHTML = '';
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        document.body.append(canvas);
+        await pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport, canvas }).promise;
+        const content = await pdfPage.getTextContent();
+        return content.items.map((item) => item.str).join('').replace(/\s+/g, '');
+      },
+      { pdfjsUrl: '/@fs/' + path.join(root, 'node_modules/pdfjs-dist/build/pdf.mjs').replace(/\\/g, '/'), url },
+    );
+    await pdfRenderer.locator('canvas').screenshot({ path: path.join(shots, `pdf-chain-${name}.png`) });
+  }
+  await pdfRenderer.close();
+  check(
+    ['quote', 'invoice', 'act'].every((name) => docTexts[name].includes('8,496.00₾') && docTexts[name].includes('რვაათასოთხასოთხმოცდათექვსმეტილარიდა00თეთრი')),
+    'quote, invoice and act PDFs all show 8,496.00 ₾ and the same amount in words',
+  );
+
+  // Act text template in settings
+  await page.goto(BASE + '/settings');
+  const actCard = page.locator('.card', { hasText: 'მიღება-ჩაბარების აქტის ტექსტი' });
+  await actCard.getByLabel('ტექსტის შაბლონი').fill('{მყიდველი} ადასტურებს ინვოისის {ინვოისი} მიღებას.');
+  await actCard.getByRole('button', { name: 'შენახვა' }).click();
+  await actCard.getByText('შენახულია ✓').waitFor();
+  check(true, 'settings: act text template saved');
+  await page.reload();
+  await page.locator('.card', { hasText: 'მიღება-ჩაბარების აქტის ტექსტი' }).getByLabel('ტექსტის შაბლონი').waitFor();
+  check(
+    (await page.locator('.card', { hasText: 'მიღება-ჩაბარების აქტის ტექსტი' }).getByLabel('ტექსტის შაბლონი').inputValue()).startsWith('{მყიდველი} ადასტურებს'),
+    'settings: act text template kept after reload',
+  );
+  check(
+    (await page.locator('.card', { hasText: 'კომერციული წინადადების ნუმერაცია' }).locator('.number-preview__value').textContent()) === 'QT-0002',
+    'settings: quote numbering shows QT-0002 next',
+  );
+
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 
   // ---------- Phone widths ----------
@@ -1029,7 +1143,7 @@ try {
     ]) {
       await phone.goto(BASE + item.path);
       await phone.waitForSelector('h1');
-      if (item.path === '/settings') await phone.locator('.number-preview').waitFor();
+      if (item.path === '/settings') await phone.locator('.number-preview').first().waitFor();
       if (item.path === '/customers' || item.path === '/products') await phone.locator('table.table').waitFor();
       if (item.path === customerUrl) await phone.locator('.details').waitFor();
       if (item.path === '/invoices/new' || item.path === invoiceUrl) await phone.locator('[data-total="total"]').waitFor();
@@ -1057,7 +1171,7 @@ try {
       await phone.waitForTimeout(350);
       await phone.screenshot({ path: path.join(shots, 'phone-menu-open.png') });
       await phone.goto(BASE + '/settings');
-      await phone.locator('.number-preview').waitFor();
+      await phone.locator('.number-preview').first().waitFor();
       await phone.screenshot({ path: path.join(shots, 'phone-settings.png'), fullPage: true });
       await phone.goto(BASE + '/customers');
       await phone.locator('table.table').waitFor();

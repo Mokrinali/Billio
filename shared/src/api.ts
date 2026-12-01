@@ -26,6 +26,8 @@ export interface CompanyDto {
   accentColor: string;
   /** Show a QR code with the payment details on the invoice. */
   qrEnabled: boolean;
+  /** Text of new acceptance acts; empty means the standard text. */
+  actTextTemplate: string;
   defaultCurrency: Currency;
   defaultVatMode: VatMode;
   defaultLanguage: Language;
@@ -197,8 +199,54 @@ export interface InvoiceDto extends Omit<InvoiceInput, 'number' | 'items' | 'sta
   paid: number;
   /** Status as shown, including "overdue" (computed for today). */
   displayStatus: DisplayStatus;
+  /** The quote this invoice was created from. */
+  quote: { id: number; number: string } | null;
+  /** The acceptance act made from this invoice. */
+  act: { id: number; number: string } | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** What the quote form sends: the invoice fields, with "valid until" instead of status and due date. */
+export interface QuoteInput extends Omit<InvoiceInput, 'status' | 'dueDate'> {
+  validUntil: string | null;
+}
+
+export interface QuoteDto
+  extends Omit<InvoiceDto, 'status' | 'dueDate' | 'paid' | 'displayStatus' | 'quote' | 'act'> {
+  validUntil: string | null;
+  /** "Valid until" has passed. */
+  expired: boolean;
+  /** The invoice created from this quote, if any. */
+  invoice: { id: number; number: string } | null;
+}
+
+export interface QuoteListItem {
+  id: number;
+  number: string;
+  date: string;
+  validUntil: string | null;
+  expired: boolean;
+  customerName: string;
+  currency: Currency;
+  total: number;
+  invoice: { id: number; number: string } | null;
+}
+
+export interface ActDto {
+  id: number;
+  companyId: number;
+  number: string;
+  date: string;
+  text: string;
+  invoice: {
+    id: number;
+    number: string;
+    date: string;
+    customerName: string;
+    currency: Currency;
+    total: number;
+  };
 }
 
 export interface InvoiceListItem {

@@ -7,8 +7,9 @@ import { notFound } from '../http.ts';
 import { isStoredImagePath } from '../images.ts';
 import { uploadsDir } from '../paths.ts';
 import { invoiceInclude, toInvoiceDto } from '../routes/invoices.ts';
+import { quoteInclude, toQuoteDto } from '../routes/quotes.ts';
 import { embeddedFontCss } from './fonts.ts';
-import { renderInvoiceHtml } from './invoiceHtml.ts';
+import { renderActHtml, renderInvoiceHtml, type DocumentCompany, type DocumentData } from './invoiceHtml.ts';
 
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg+xml' };
 
@@ -35,49 +36,83 @@ export function qrText(invoice: InvoiceDto, recipient: string): string {
 export async function loadInvoiceDocument(invoiceId: number, mode: 'pdf' | 'screen') {
   const invoice = await prisma.invoice.findFirst({ where: { id: invoiceId, deletedAt: null }, include: invoiceInclude });
   if (!invoice) throw notFound('ინვოისი');
-  const company = await prisma.company.findUniqueOrThrow({ where: { id: invoice.companyId } });
+  const { company, documentCompany, images } = await companyForDocument(invoice.companyId);
   const dto = toInvoiceDto(invoice);
-
-  const [logo, signature, stamp] = await Promise.all([
-    imageDataUrl(company.logoPath),
-    imageDataUrl(company.signaturePath),
-    imageDataUrl(company.stampPath),
-  ]);
   const qrSvg =
     company.qrEnabled && dto.iban
       ? await QRCode.toString(qrText(dto, company.name), { type: 'svg', errorCorrectionLevel: 'M', margin: 0 })
       : null;
 
-  const html = renderInvoiceHtml({
-    invoice: dto,
-    company: {
-      name: company.name,
-      taxId: company.taxId,
-      address: company.address,
-      phone: company.phone,
-      email: company.email,
-      website: company.website,
-      invoiceTemplate: company.invoiceTemplate as InvoiceTemplate,
-      accentColor: company.accentColor,
-      autoInsertSignature: company.autoInsertSignature,
-    },
-    images: { logo, signature, stamp },
-    qrSvg,
-    fontCss: embeddedFontCss(),
-    mode,
-  });
+  const html = renderInvoiceHtml({ invoice: dto, company: documentCompany, images, qrSvg, fontCss: embeddedFontCss(), mode });
   return { html, invoice: dto };
 }
 
+/** Company details and images (as data URLs) that every document shows. */
+async function companyForDocument(companyId: number) {
+  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+  const [logo, signature, stamp] = await Promise.all([
+    imageDataUrl(company.logoPath),
+    imageDataUrl(company.signaturePath),
+    imageDataUrl(company.stampPath),
+  ]);
+  const documentCompany: DocumentCompany = {
+    name: company.name,
+    taxId: company.taxId,
+    address: company.address,
+    phone: company.phone,
+    email: company.email,
+    website: company.website,
+    invoiceTemplate: company.invoiceTemplate as InvoiceTemplate,
+    accentColor: company.accentColor,
+    autoInsertSignature: company.autoInsertSignature,
+  };
+  return { company, documentCompany, images: { logo, signature, stamp } };
+}
+
+/** A commercial offer: the invoice layout with its own title and "valid until"; no QR code. */
+export async function loadQuoteDocument(quoteId: number, mode: 'pdf' | 'screen') {
+  const quote = await prisma.quote.findFirst({ where: { id: quoteId, deletedAt: null }, include: quoteInclude });
+  if (!quote) throw notFound('წინადადება');
+  const { documentCompany, images } = await companyForDocument(quote.companyId);
+  const dto = toQuoteDto(quote);
+  const data: DocumentData = { ...dto, dueDate: null };
+  const html = renderInvoiceHtml({
+    invoice: data,
+    kind: 'quote',
+    validUntil: dto.validUntil,
+    company: documentCompany,
+    images,
+    qrSvg: null,
+    fontCss: embeddedFontCss(),
+    mode,
+  });
+  return { html, number: quote.number, customerName: quote.customerName };
+}
+
+export async function loadActDocument(actId: number, mode: 'pdf' | 'screen') {
+  const act = await prisma.act.findFirst({ where: { id: actId, deletedAt: null }, include: { invoice: { include: invoiceInclude } } });
+  if (!act) throw notFound('აქტი');
+  const { documentCompany, images } = await companyForDocument(act.companyId);
+  const html = renderActHtml({
+    act: { number: act.number, date: act.date.toISOString().slice(0, 10), text: act.text },
+    invoice: toInvoiceDto(act.invoice),
+    company: documentCompany,
+    images,
+    fontCss: embeddedFontCss(),
+    mode,
+  });
+  return { html, number: act.number, customerName: act.invoice.customerName };
+}
+
 /** "Invoice_INV-2026-0001_შპს ალფა.pdf", with characters that are not allowed in file names removed. */
-export function pdfFileName(invoice: InvoiceDto): string {
+export function pdfFileName(invoice: Pick<InvoiceDto, 'number' | 'customerName'>, prefix = 'Invoice'): string {
   const clean = (value: string) =>
     value
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80);
-  const parts = ['Invoice', clean(invoice.number), clean(invoice.customerName)].filter(Boolean);
+  const parts = [prefix, clean(invoice.number), clean(invoice.customerName)].filter(Boolean);
   return `${parts.join('_')}.pdf`;
 }
 

@@ -247,6 +247,9 @@ model Quote {
   customerAddress String @default("")
 
   bankAccountId Int?
+  bankName      String @default("")
+  bankCode      String @default("")
+  iban          String @default("")
   currency      String @default("GEL")
   vatMode       String @default("INCLUDED")
   vatRateBp     Int    @default(1800)

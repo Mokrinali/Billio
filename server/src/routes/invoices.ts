@@ -36,9 +36,19 @@ export const dayToDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 /** Today's calendar day on this computer, for "overdue". */
 export const todayIso = () => toIsoDate(new Date());
 
-export type InvoiceWithItems = Invoice & { items: InvoiceItem[]; payments: { amount: number }[] };
+export type InvoiceWithItems = Invoice & {
+  items: InvoiceItem[];
+  payments: { amount: number }[];
+  quote: { id: number; number: string; deletedAt: Date | null } | null;
+  acts: { id: number; number: string }[];
+};
 /** Load an invoice with everything toInvoiceDto needs. */
-export const invoiceInclude = { items: true, payments: { select: { amount: true } } } as const;
+export const invoiceInclude = {
+  items: true,
+  payments: { select: { amount: true } },
+  quote: { select: { id: true, number: true, deletedAt: true } },
+  acts: { where: { deletedAt: null }, select: { id: true, number: true }, orderBy: { id: "desc" as const }, take: 1 },
+} as const;
 
 export function toInvoiceDto(invoice: InvoiceWithItems): InvoiceDto {
   const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -88,6 +98,8 @@ export function toInvoiceDto(invoice: InvoiceWithItems): InvoiceDto {
       })),
     paid,
     displayStatus: displayStatus({ status: invoice.status as InvoiceStatus, dueDate, total: invoice.total, paid }, todayIso()),
+    quote: invoice.quote && !invoice.quote.deletedAt ? { id: invoice.quote.id, number: invoice.quote.number } : null,
+    act: invoice.acts[0] ? { id: invoice.acts[0].id, number: invoice.acts[0].number } : null,
     createdAt: invoice.createdAt.toISOString(),
     updatedAt: invoice.updatedAt.toISOString(),
   };
@@ -110,7 +122,7 @@ const itemSchema = z
   })
   .strict();
 
-const invoiceSchema = z
+export const invoiceSchema = z
   .object({
     status: z.enum(['DRAFT', 'SENT']),
     number: z.string().trim().min(1, 'ნომერი ცარიელია').max(50, 'ნომერი ძალიან გრძელია').nullable(),
@@ -130,10 +142,10 @@ const invoiceSchema = z
   })
   .strict();
 
-type InvoiceBody = z.infer<typeof invoiceSchema>;
+export type InvoiceBody = z.infer<typeof invoiceSchema>;
 
 /** Rules that only a finished (non-draft) invoice must meet, plus checks against the database. */
-async function prepare(companyId: number, body: InvoiceBody, existing?: Invoice) {
+export async function prepare(companyId: number, body: InvoiceBody, existing?: Pick<Invoice, "vatRateBp" | "customerId">) {
   const final = body.status === 'SENT';
 
   if (body.dueDate && body.dueDate < body.date) {
@@ -235,7 +247,7 @@ async function prepare(companyId: number, body: InvoiceBody, existing?: Invoice)
   return { data, items };
 }
 
-function numberTaken(): HttpError {
+export function numberTaken(): HttpError {
   return new HttpError(409, 'ეს ნომერი უკვე გამოყენებულია. აირჩიე სხვა ან დატოვე ავტომატური.', 'number');
 }
 

@@ -45,8 +45,9 @@ export function useTestApi() {
   return { call, state };
 }
 
-/** Deletes all rows. Companies cascade to everything they own. */
+/** Deletes all rows. Companies cascade to everything they own; acts go first because they protect their invoice. */
 export async function resetDatabase(): Promise<void> {
+  await prisma.act.deleteMany();
   await prisma.company.deleteMany();
   await prisma.appSettings.deleteMany();
 }

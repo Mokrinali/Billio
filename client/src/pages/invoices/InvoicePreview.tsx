@@ -5,8 +5,8 @@ import { Card } from '../../components/Card.tsx';
 import type { Evaluation, InvoiceDraft } from './invoiceDraft.ts';
 
 const LABELS = {
-  KA: { invoice: 'ინვოისი', buyer: 'მყიდველი', name: 'დასახელება', qty: 'რაოდ.', total: 'ჯამი', payable: 'სულ' },
-  EN: { invoice: 'Invoice', buyer: 'Buyer', name: 'Description', qty: 'Qty', total: 'Amount', payable: 'Total' },
+  KA: { invoice: 'ინვოისი', quote: 'კომერციული წინადადება', buyer: 'მყიდველი', name: 'დასახელება', qty: 'რაოდ.', total: 'ჯამი', payable: 'სულ' },
+  EN: { invoice: 'Invoice', quote: 'Commercial offer', buyer: 'Buyer', name: 'Description', qty: 'Qty', total: 'Amount', payable: 'Total' },
 };
 
 function label(language: Language, key: keyof (typeof LABELS)['KA']): string {
@@ -23,12 +23,14 @@ interface InvoicePreviewProps {
   customerName: string;
   /** The real A4 document, available once the invoice is saved without pending changes. */
   documentUrl?: string;
+  /** Title of the document: invoice (default) or commercial offer. */
+  kind?: 'invoice' | 'quote';
 }
 
 const MAX_LINES = 8;
 
 /** Small A4-shaped preview. The full document with templates comes with PDF. */
-export function InvoicePreview({ company, draft, evaluation, number, customerName, documentUrl }: InvoicePreviewProps) {
+export function InvoicePreview({ company, draft, evaluation, number, customerName, documentUrl, kind = 'invoice' }: InvoicePreviewProps) {
   const lang = draft.language;
   const lines = evaluation.inputs.slice(0, MAX_LINES);
   return (
@@ -37,7 +39,7 @@ export function InvoicePreview({ company, draft, evaluation, number, customerNam
         <div className="preview__head">
           <span className="preview__logo">{company.logoUrl ? <img src={company.logoUrl} alt="" /> : null}</span>
           <b className="preview__title">
-            {label(lang, 'invoice')} № {number}
+            {label(lang, kind)} № {number}
           </b>
         </div>
         <div className="preview__muted">{draft.date ? isoToDisplay(draft.date) : ''}</div>

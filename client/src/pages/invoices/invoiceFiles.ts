@@ -9,11 +9,11 @@ function fileNameFrom(header: string | null, fallback: string): string {
   return plain ? plain[1]! : fallback;
 }
 
-/** Downloads the invoice PDF. Errors from the server are thrown with their message. */
-export async function downloadInvoicePdf(invoiceId: number): Promise<string> {
+/** Downloads a document's PDF, e.g. "/invoices/5". Errors from the server are thrown with their message. */
+export async function downloadPdf(documentPath: string): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(`/api/invoices/${invoiceId}/pdf`);
+    response = await fetch(`/api${documentPath}/pdf`);
   } catch {
     throw new ApiError('სერვერთან კავშირი ვერ დამყარდა.', 0);
   }
@@ -22,7 +22,7 @@ export async function downloadInvoicePdf(invoiceId: number): Promise<string> {
     throw new ApiError(body?.error ?? 'PDF ვერ შეიქმნა.', response.status);
   }
   const blob = await response.blob();
-  const name = fileNameFrom(response.headers.get('content-disposition'), `Invoice_${invoiceId}.pdf`);
+  const name = fileNameFrom(response.headers.get('content-disposition'), 'document.pdf');
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -35,22 +35,22 @@ export async function downloadInvoicePdf(invoiceId: number): Promise<string> {
 }
 
 /**
- * Opens the browser's print dialog with only the invoice page (no menu, no buttons):
+ * Opens the browser's print dialog with only the document page (no menu, no buttons):
  * the A4 document is loaded into a hidden frame and printed from there.
  */
-export function printInvoice(invoiceId: number): Promise<void> {
+export function printDocument(documentPath: string): Promise<void> {
   return new Promise((resolve, reject) => {
     document.querySelector('iframe[data-print-frame]')?.remove();
     const frame = document.createElement('iframe');
-    frame.dataset.printFrame = String(invoiceId);
-    frame.title = 'ინვოისის ბეჭდვა';
+    frame.dataset.printFrame = documentPath;
+    frame.title = 'დოკუმენტის ბეჭდვა';
     frame.setAttribute('aria-hidden', 'true');
     frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    frame.src = `/api/invoices/${invoiceId}/document`;
+    frame.src = `/api${documentPath}/document`;
     frame.onload = () => {
       const win = frame.contentWindow;
       if (!win || !win.document.querySelector('.page')) {
-        reject(new ApiError('ინვოისი ვერ ჩაიტვირთა ბეჭდვისთვის.', 0));
+        reject(new ApiError('დოკუმენტი ვერ ჩაიტვირთა ბეჭდვისთვის.', 0));
         return;
       }
       // Fonts are embedded; wait for them so the printout never uses a fallback font.
@@ -60,7 +60,10 @@ export function printInvoice(invoiceId: number): Promise<void> {
         resolve();
       });
     };
-    frame.onerror = () => reject(new ApiError('ინვოისი ვერ ჩაიტვირთა ბეჭდვისთვის.', 0));
+    frame.onerror = () => reject(new ApiError('დოკუმენტი ვერ ჩაიტვირთა ბეჭდვისთვის.', 0));
     document.body.append(frame);
   });
 }
+
+export const downloadInvoicePdf = (invoiceId: number) => downloadPdf(`/invoices/${invoiceId}`);
+export const printInvoice = (invoiceId: number) => printDocument(`/invoices/${invoiceId}`);

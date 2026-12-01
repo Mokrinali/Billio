@@ -28,8 +28,14 @@ export interface DocumentCompany {
   autoInsertSignature: boolean;
 }
 
+/** The content of an invoice or a quote, as far as the document needs it. */
+export type DocumentData = Omit<InvoiceDto, 'id' | 'companyId' | 'status' | 'paid' | 'displayStatus' | 'quote' | 'act' | 'createdAt' | 'updatedAt'>;
+
 export interface DocumentInput {
-  invoice: InvoiceDto;
+  invoice: DocumentData;
+  /** Invoice (default) or commercial offer: changes the title and shows "valid until". */
+  kind?: 'invoice' | 'quote';
+  validUntil?: string | null;
   company: DocumentCompany;
   /** Images as data URLs, or null when the company has none. */
   images: { logo: string | null; signature: string | null; stamp: string | null };
@@ -44,6 +50,13 @@ export interface DocumentInput {
 
 const LABELS = {
   invoice: ['ინვოისი', 'Invoice'],
+  quote: ['კომერციული წინადადება', 'Commercial offer'],
+  act: ['მიღება-ჩაბარების აქტი', 'Acceptance act'],
+  validUntil: ['ძალაშია', 'Valid until'],
+  contractor: ['შემსრულებელი', 'Contractor'],
+  client: ['დამკვეთი', 'Customer'],
+  basis: ['საფუძველი', 'Basis'],
+  actTotal: ['ჯამური ღირებულება', 'Total value'],
   date: ['თარიღი', 'Date'],
   dueDate: ['გადახდის ვადა', 'Due date'],
   currency: ['ვალუტა', 'Currency'],
@@ -128,15 +141,10 @@ export function textOnAccent(hex: string): string {
 
 const lines = (values: (string | false | null | undefined)[]) => values.filter(Boolean).join('');
 
-export function renderInvoiceHtml(input: DocumentInput): string {
-  const { invoice, company, images, qrSvg, fontCss, mode } = input;
-  const lang = invoice.language;
-  const money = (minor: number) => esc(formatMoney(minor, invoice.currency));
-  const template = company.invoiceTemplate;
-  const accent = /^#[0-9A-Fa-f]{6}$/.test(company.accentColor) ? company.accentColor : '#0F6B5C';
-  const showDiscount = invoice.items.some((item) => item.discountValue > 0);
+const safeAccent = (color: string) => (/^#[0-9A-Fa-f]{6}$/.test(color) ? color : '#0F6B5C');
 
-  const party = (title: LabelKey, rows: [LabelKey, string][], name: string) => `
+function partyHtml(lang: Language, title: LabelKey, rows: [LabelKey, string][], name: string): string {
+  return `
     <section class="party">
       <h2 class="party__title">${label(lang, title)}</h2>
       <p class="party__name">${esc(name) || '&nbsp;'}</p>
@@ -145,8 +153,20 @@ export function renderInvoiceHtml(input: DocumentInput): string {
         .map(([key, value]) => `<p class="party__row"><span class="muted">${label(lang, key)}:</span> ${esc(value)}</p>`)
         .join('')}
     </section>`;
+}
 
-  const itemRows = invoice.items
+const sellerRows = (company: DocumentCompany): [LabelKey, string][] => [
+  ['taxId', company.taxId],
+  ['address', company.address],
+  ['phone', company.phone],
+  ['email', company.email],
+  ['website', company.website],
+];
+
+/** The lines table; its header repeats on every printed page. */
+function itemsTableHtml(lang: Language, items: DocumentData['items']): string {
+  const showDiscount = items.some((item) => item.discountValue > 0);
+  const rows = items
     .map((item, index) => {
       const discount =
         item.discountValue === 0
@@ -165,6 +185,92 @@ export function renderInvoiceHtml(input: DocumentInput): string {
       </tr>`;
     })
     .join('');
+  return `<table class="items">
+    <thead>
+      <tr>
+        <th class="c-no">${headLabel(lang, 'no')}</th>
+        <th class="c-name">${headLabel(lang, 'name')}</th>
+        <th class="c-unit">${headLabel(lang, 'unit')}</th>
+        <th class="num">${headLabel(lang, 'qty')}</th>
+        <th class="num">${headLabel(lang, 'price')}</th>
+        ${showDiscount ? `<th class="num">${headLabel(lang, 'discount')}</th>` : ''}
+        <th class="num">${headLabel(lang, 'amount')}</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function wordsHtml(lang: Language, total: number, currency: Currency): string {
+  return lines([
+    lang !== 'EN' && `<p>${esc(amountInWordsKa(total, currency))}</p>`,
+    lang !== 'KA' && `<p>${esc(amountInWordsEn(total, currency))}</p>`,
+  ]);
+}
+
+/** Seller's signature line with its stamp; images only when the company switched them on. */
+function sellerSignatureHtml(lang: Language, title: LabelKey, company: DocumentCompany, images: DocumentInput['images']): string {
+  const useImages = company.autoInsertSignature;
+  return `
+      <div class="sign__person">
+        <div class="sign__space">${useImages && images.signature ? `<img class="sign__img" src="${images.signature}" alt="">` : ''}</div>
+        <div class="sign__line"></div>
+        <p class="muted">${label(lang, title)}, ${label(lang, 'signature')}</p>
+      </div>
+      <div class="stamp">${
+        useImages && images.stamp
+          ? `<img class="stamp__img" src="${images.stamp}" alt="">`
+          : // Inner span: the circle is a flex box, which would drop the space before "/ L.S.".
+            `<span class="stamp__place"><span>${label(lang, 'stampPlace')}</span></span>`
+      }</div>`;
+}
+
+function documentShell(opts: {
+  lang: Language;
+  title: string;
+  number: string;
+  template: InvoiceTemplate;
+  accent: string;
+  fontCss: string;
+  mode: 'pdf' | 'screen';
+  body: string;
+}): string {
+  return `<!doctype html>
+<html lang="${opts.lang === 'EN' ? 'en' : 'ka'}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(opts.title)} ${esc(opts.number)}</title>
+<style>
+${opts.fontCss}
+${baseCss(opts.accent, textOnAccent(opts.accent))}
+</style>
+</head>
+<body class="tpl-${opts.template} mode-${opts.mode}">
+<main class="page">
+${opts.body}
+</main>
+</body>
+</html>`;
+}
+
+function headHtml(lang: Language, titleKey: LabelKey, number: string, logo: string | null): string {
+  return `<header class="head">
+    <div class="logo">${logo ? `<img src="${logo}" alt="">` : ''}</div>
+    <div class="title-block">
+      <h1 class="title">${label(lang, titleKey)}</h1>
+      <p class="number">№ ${esc(number)}</p>
+    </div>
+  </header>`;
+}
+
+export function renderInvoiceHtml(input: DocumentInput): string {
+  const { invoice, company, images, qrSvg, fontCss, mode } = input;
+  const kind = input.kind ?? 'invoice';
+  const lang = invoice.language;
+  const money = (minor: number) => esc(formatMoney(minor, invoice.currency));
+  const template = company.invoiceTemplate;
+  const accent = safeAccent(company.accentColor);
 
   const vatPercent = formatPercent(invoice.vatRateBp);
   const totals = lines([
@@ -176,10 +282,7 @@ export function renderInvoiceHtml(input: DocumentInput): string {
     `<tr class="grand"><th>${label(lang, 'total')}</th><td>${money(invoice.total)}</td></tr>`,
   ]);
 
-  const words = lines([
-    lang !== 'EN' && `<p>${esc(amountInWordsKa(invoice.total, invoice.currency))}</p>`,
-    lang !== 'KA' && `<p>${esc(amountInWordsEn(invoice.total, invoice.currency))}</p>`,
-  ]);
+  const words = wordsHtml(lang, invoice.total, invoice.currency);
 
   const vatNote =
     invoice.vatMode === 'NONE' ? label(lang, 'noVat') : invoice.vatMode === 'INCLUDED' ? label(lang, 'vatIncluded') : '';
@@ -203,67 +306,28 @@ export function renderInvoiceHtml(input: DocumentInput): string {
       </div>`
     : '';
 
-  const useImages = company.autoInsertSignature;
-  const signature = `
-    <div class="sign">
-      <div class="sign__person">
-        <div class="sign__space">${useImages && images.signature ? `<img class="sign__img" src="${images.signature}" alt="">` : ''}</div>
-        <div class="sign__line"></div>
-        <p class="muted">${label(lang, 'seller')}, ${label(lang, 'signature')}</p>
-      </div>
-      <div class="stamp">${
-        useImages && images.stamp
-          ? `<img class="stamp__img" src="${images.stamp}" alt="">`
-          : // Inner span: the circle is a flex box, which would drop the space before "/ L.S.".
-            `<span class="stamp__place"><span>${label(lang, 'stampPlace')}</span></span>`
-      }</div>
-    </div>`;
+  const signature = `<div class="sign">${sellerSignatureHtml(lang, 'seller', company, images)}</div>`;
 
   const info = lines([
     `<p><span class="muted">${label(lang, 'date')}:</span> <b>${esc(isoToDisplay(invoice.date))}</b></p>`,
-    invoice.dueDate && `<p><span class="muted">${label(lang, 'dueDate')}:</span> <b>${esc(isoToDisplay(invoice.dueDate))}</b></p>`,
+    kind === 'invoice' &&
+      invoice.dueDate &&
+      `<p><span class="muted">${label(lang, 'dueDate')}:</span> <b>${esc(isoToDisplay(invoice.dueDate))}</b></p>`,
+    kind === 'quote' &&
+      input.validUntil &&
+      `<p><span class="muted">${label(lang, 'validUntil')}:</span> <b>${esc(isoToDisplay(input.validUntil))}</b></p>`,
     `<p><span class="muted">${label(lang, 'currency')}:</span> ${esc(textOf(lang, CURRENCY_NAME[invoice.currency]))} (${esc(invoice.currency)}, ${esc(CURRENCY_SYMBOL[invoice.currency])})</p>`,
   ]);
 
-  const title = textOf(lang, LABELS.invoice);
-  const htmlLang = lang === 'EN' ? 'en' : 'ka';
-
-  return `<!doctype html>
-<html lang="${htmlLang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} ${esc(invoice.number)}</title>
-<style>
-${fontCss}
-${baseCss(accent, textOnAccent(accent))}
-</style>
-</head>
-<body class="tpl-${template} mode-${mode}">
-<main class="page">
-  <header class="head">
-    <div class="logo">${images.logo ? `<img src="${images.logo}" alt="">` : ''}</div>
-    <div class="title-block">
-      <h1 class="title">${label(lang, 'invoice')}</h1>
-      <p class="number">№ ${esc(invoice.number)}</p>
-    </div>
-  </header>
+  const body = `
+  ${headHtml(lang, kind, invoice.number, images.logo)}
 
   <div class="info">${info}</div>
 
   <div class="parties">
-    ${party(
-      'seller',
-      [
-        ['taxId', company.taxId],
-        ['address', company.address],
-        ['phone', company.phone],
-        ['email', company.email],
-        ['website', company.website],
-      ],
-      company.name,
-    )}
-    ${party(
+    ${partyHtml(lang, 'seller', sellerRows(company), company.name)}
+    ${partyHtml(
+      lang,
       'buyer',
       [
         ['taxId', invoice.customerTaxId],
@@ -273,20 +337,7 @@ ${baseCss(accent, textOnAccent(accent))}
     )}
   </div>
 
-  <table class="items">
-    <thead>
-      <tr>
-        <th class="c-no">${headLabel(lang, 'no')}</th>
-        <th class="c-name">${headLabel(lang, 'name')}</th>
-        <th class="c-unit">${headLabel(lang, 'unit')}</th>
-        <th class="num">${headLabel(lang, 'qty')}</th>
-        <th class="num">${headLabel(lang, 'price')}</th>
-        ${showDiscount ? `<th class="num">${headLabel(lang, 'discount')}</th>` : ''}
-        <th class="num">${headLabel(lang, 'amount')}</th>
-      </tr>
-    </thead>
-    <tbody>${itemRows}</tbody>
-  </table>
+  ${itemsTableHtml(lang, invoice.items)}
 
   <section class="closing">
     <div class="closing__cols">
@@ -304,10 +355,95 @@ ${baseCss(accent, textOnAccent(accent))}
       ${words}
     </div>
     ${signature}
-  </section>
-</main>
-</body>
-</html>`;
+  </section>`;
+
+  return documentShell({ lang, title: textOf(lang, LABELS[kind]), number: invoice.number, template, accent, fontCss, mode, body });
+}
+
+// ---------- Acceptance act ----------
+
+/** One side of the act: role on top, then the signature line and the stamp place, aligned for both sides. */
+function actSignHtml(lang: Language, role: LabelKey, images: DocumentInput['images']): string {
+  return `<div class="act-sign">
+      <p class="act-sign__role">${label(lang, role)}</p>
+      <div class="act-sign__row">
+        <div class="act-sign__person">
+          <div class="sign__space">${images.signature ? `<img class="sign__img" src="${images.signature}" alt="">` : ''}</div>
+          <div class="sign__line"></div>
+          <p class="muted">${label(lang, 'signature')}</p>
+        </div>
+        <div class="stamp act-sign__stamp">${
+          images.stamp
+            ? `<img class="stamp__img" src="${images.stamp}" alt="">`
+            : `<span class="stamp__place"><span>${label(lang, 'stampPlace')}</span></span>`
+        }</div>
+      </div>
+    </div>`;
+}
+
+export interface ActDocumentInput {
+  act: { number: string; date: string; text: string };
+  invoice: DocumentData;
+  company: DocumentCompany;
+  images: DocumentInput['images'];
+  fontCss: string;
+  mode: 'pdf' | 'screen';
+}
+
+/** მიღება-ჩაბარების აქტი: parties, basis, text, the delivered lines, the total, and both signatures. */
+export function renderActHtml(input: ActDocumentInput): string {
+  const { act, invoice, company, images, fontCss, mode } = input;
+  const lang = invoice.language;
+  const accent = safeAccent(company.accentColor);
+  const money = esc(formatMoney(invoice.total, invoice.currency));
+
+  const body = `
+  ${headHtml(lang, 'act', act.number, images.logo)}
+
+  <div class="info">
+    <p><span class="muted">${label(lang, 'date')}:</span> <b>${esc(isoToDisplay(act.date))}</b></p>
+    <p><span class="muted">${label(lang, 'basis')}:</span> ${label(lang, 'invoice')} № <b>${esc(invoice.number)}</b>, ${esc(isoToDisplay(invoice.date))}</p>
+  </div>
+
+  <div class="parties">
+    ${partyHtml(lang, 'contractor', sellerRows(company), company.name)}
+    ${partyHtml(
+      lang,
+      'client',
+      [
+        ['taxId', invoice.customerTaxId],
+        ['address', invoice.customerAddress],
+      ],
+      invoice.customerName,
+    )}
+  </div>
+
+  <p class="act-text">${esc(act.text)}</p>
+
+  ${itemsTableHtml(lang, invoice.items)}
+
+  <section class="closing">
+    <table class="totals act-totals"><tr class="grand"><th>${label(lang, 'actTotal')}</th><td>${money}</td></tr></table>
+    <div class="words">
+      <h3>${label(lang, 'inWords')}</h3>
+      ${wordsHtml(lang, invoice.total, invoice.currency)}
+    </div>
+    <div class="act-signs">
+      ${actSignHtml(lang, 'contractor', company.autoInsertSignature ? images : { logo: null, signature: null, stamp: null })}
+      ${actSignHtml(lang, 'client', { logo: null, signature: null, stamp: null })}
+    </div>
+  </section>`;
+
+  return documentShell({
+    lang,
+    title: textOf(lang, LABELS.act),
+    number: act.number,
+    template: company.invoiceTemplate,
+    accent,
+    fontCss,
+    mode,
+    body,
+  });
 }
 
 function baseCss(accent: string, onAccent: string): string {
@@ -382,6 +518,16 @@ h1, h2, h3, p { margin: 0; }
 .stamp { width: 34mm; height: 34mm; display: flex; align-items: center; justify-content: center; }
 .stamp__img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .stamp__place { width: 30mm; height: 30mm; border: 0.3mm dashed var(--muted); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+
+/* Acceptance act */
+.act-text { white-space: pre-line; margin-bottom: 5mm; line-height: 1.55; }
+.act-totals { width: 90mm; margin-left: auto; }
+.act-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 12mm; margin-top: 10mm; }
+.act-sign__role { font-weight: 600; margin-bottom: 2mm; }
+.act-sign__row { display: flex; align-items: flex-end; gap: 4mm; }
+.act-sign__person { flex: 1; min-width: 0; }
+.act-sign__stamp { width: 28mm; height: 28mm; }
+.act-sign__stamp .stamp__place { width: 26mm; height: 26mm; }
 
 /* Minimal: no colour fills, thin lines */
 .tpl-minimal .title { color: var(--text); font-weight: 600; }

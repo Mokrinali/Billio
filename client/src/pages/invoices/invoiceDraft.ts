@@ -89,7 +89,26 @@ export function newDraft(
 const discountText = (type: DiscountType | null, value: number) =>
   !type || value === 0 ? '' : type === 'PERCENT' ? formatPercent(value) : formatMinor(value);
 
-export function draftFromInvoice(invoice: InvoiceDto): InvoiceDraft {
+/** The fields of a saved invoice (or a quote, with its "valid until" as dueDate) that the form shows. */
+type SavedDocument = Pick<
+  InvoiceDto,
+  | 'number'
+  | 'date'
+  | 'dueDate'
+  | 'customerId'
+  | 'bankAccountId'
+  | 'currency'
+  | 'vatMode'
+  | 'language'
+  | 'discountType'
+  | 'discountValue'
+  | 'paymentTerms'
+  | 'deliveryTerms'
+  | 'note'
+  | 'items'
+>;
+
+export function draftFromInvoice(invoice: SavedDocument): InvoiceDraft {
   return {
     number: invoice.number,
     date: invoice.date,

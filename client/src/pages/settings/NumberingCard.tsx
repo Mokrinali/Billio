@@ -1,4 +1,4 @@
-import { formatDocNumber, NUMBERING_LIMITS, type NumberingDto } from '@billio/shared';
+import { formatDocNumber, NUMBERING_LIMITS, type DocType, type NumberingDto } from '@billio/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../../api.ts';
 import { AutoSaveField } from '../../components/AutoSaveField.tsx';
@@ -11,7 +11,20 @@ const digitOptions = Array.from({ length: NUMBERING_LIMITS.maxDigits }, (_, inde
   return { value: String(digits), label: `${digits} (${formatDocNumber('', 7, digits)})` };
 });
 
-export function NumberingCard({ companyId }: { companyId: number }) {
+const TITLE: Record<DocType, string> = {
+  INVOICE: 'ინვოისის ნუმერაცია',
+  QUOTE: 'კომერციული წინადადების ნუმერაცია',
+  ACT: 'მიღება-ჩაბარების აქტის ნუმერაცია',
+};
+
+const NEXT_LABEL: Record<DocType, string> = {
+  INVOICE: 'შემდეგი ინვოისის ნომერი',
+  QUOTE: 'შემდეგი წინადადების ნომერი',
+  ACT: 'შემდეგი აქტის ნომერი',
+};
+
+export function NumberingCard({ companyId, docType = 'INVOICE' }: { companyId: number; docType?: DocType }) {
+  const query = docType === 'INVOICE' ? '' : `?doc=${docType}`;
   const [numbering, setNumbering] = useState<NumberingDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draftPrefix, setDraftPrefix] = useState<string | null>(null);
@@ -19,31 +32,31 @@ export function NumberingCard({ companyId }: { companyId: number }) {
 
   useEffect(() => {
     api
-      .get<NumberingDto>(`/companies/${companyId}/numbering`)
+      .get<NumberingDto>(`/companies/${companyId}/numbering${query}`)
       .then(setNumbering)
       .catch((e) => setLoadError(errorMessage(e)));
-  }, [companyId]);
+  }, [companyId, query]);
 
   const patch = useCallback(
     async (changes: Partial<NumberingDto>) => {
-      const updated = await api.patch<NumberingDto>(`/companies/${companyId}/numbering`, changes);
+      const updated = await api.patch<NumberingDto>(`/companies/${companyId}/numbering${query}`, changes);
       setNumbering(updated);
       setDraftPrefix(null);
       setDraftNext(null);
     },
-    [companyId],
+    [companyId, query],
   );
 
   if (loadError) {
     return (
-      <Card title="ინვოისის ნუმერაცია">
+      <Card title={TITLE[docType]}>
         <p className="field__message field__message--error">{loadError}</p>
       </Card>
     );
   }
   if (!numbering) {
     return (
-      <Card title="ინვოისის ნუმერაცია">
+      <Card title={TITLE[docType]}>
         <p className="muted">იტვირთება…</p>
       </Card>
     );
@@ -62,7 +75,7 @@ export function NumberingCard({ companyId }: { companyId: number }) {
         );
 
   return (
-    <Card title="ინვოისის ნუმერაცია">
+    <Card title={TITLE[docType]}>
       <div className="stack">
         <div className="form-grid">
           <AutoSaveField
@@ -77,7 +90,7 @@ export function NumberingCard({ companyId }: { companyId: number }) {
           <AutoSaveField
             label="შემდეგი ნომერი"
             value={String(numbering.nextNumber)}
-            hint="ყოველ ახალ ინვოისზე +1"
+            hint="ყოველ ახალ დოკუმენტზე +1"
             inputMode="numeric"
             onDraftChange={setDraftNext}
             onSave={(value) => patch({ nextNumber: Number(value) })}
@@ -97,7 +110,7 @@ export function NumberingCard({ companyId }: { companyId: number }) {
           onSave={(yearlyReset) => patch({ yearlyReset })}
         />
         <div className="number-preview" aria-live="polite">
-          <span className="number-preview__label">შემდეგი ინვოისის ნომერი</span>
+          <span className="number-preview__label">{NEXT_LABEL[docType]}</span>
           <span className="number-preview__value">{preview}</span>
         </div>
       </div>

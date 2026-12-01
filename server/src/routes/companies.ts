@@ -6,8 +6,10 @@ import {
   MAX_IMAGE_BYTES,
   NUMBERING_LIMITS,
   VAT_MODES,
+  DOC_TYPES,
   type ImageKind,
 } from '@billio/shared';
+import { sequenceFor } from '../services/numbering.ts';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
@@ -44,6 +46,7 @@ const companyPatchSchema = z
       .regex(/^#[0-9a-fA-F]{6}$/, 'ფერი უნდა იყოს #RRGGBB ფორმატში')
       .transform((value) => value.toUpperCase()),
     qrEnabled: z.boolean(),
+    actTextTemplate: z.string().trim().max(4000, 'მაქსიმუმ 4000 სიმბოლო'),
     defaultCurrency: z.enum(CURRENCIES, 'უცნობი ვალუტა'),
     defaultVatMode: z.enum(VAT_MODES, 'უცნობი დღგ-ს რეჟიმი'),
     defaultLanguage: z.enum(LANGUAGES, 'უცნობი ენა'),
@@ -167,23 +170,20 @@ companiesRouter.delete('/companies/:id/images/:kind', async (req, res) => {
   res.json(toCompanyDto(updated));
 });
 
-// Invoice numbering
+// Numbering: invoices by default, ?doc=QUOTE or ?doc=ACT for the other documents
 
-async function invoiceSequence(companyId: number) {
+async function sequenceOf(companyId: number, doc: unknown) {
   await getCompanyOr404(companyId);
-  return prisma.numberSequence.upsert({
-    where: { companyId_docType: { companyId, docType: 'INVOICE' } },
-    create: { companyId, docType: 'INVOICE', prefix: 'INV-', digits: 4, lastResetYear: new Date().getFullYear() },
-    update: {},
-  });
+  const docType = parse(z.enum(DOC_TYPES, 'უცნობი დოკუმენტი').default('INVOICE'), doc);
+  return prisma.$transaction((tx) => sequenceFor(tx, companyId, docType));
 }
 
 companiesRouter.get('/companies/:id/numbering', async (req, res) => {
-  res.json(toNumberingDto(await invoiceSequence(idParam(req.params.id))));
+  res.json(toNumberingDto(await sequenceOf(idParam(req.params.id), req.query.doc)));
 });
 
 companiesRouter.patch('/companies/:id/numbering', async (req, res) => {
-  const sequence = await invoiceSequence(idParam(req.params.id));
+  const sequence = await sequenceOf(idParam(req.params.id), req.query.doc);
   const patch = parse(numberingPatchSchema, req.body);
   const updated = await prisma.numberSequence.update({
     where: { id: sequence.id },

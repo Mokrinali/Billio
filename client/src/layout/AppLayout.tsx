@@ -6,6 +6,7 @@ import { CompanySwitcher } from './CompanySwitcher.tsx';
 const NAV_ITEMS = [
   { to: '/invoices', label: 'ინვოისები', end: true },
   { to: '/invoices/new', label: 'ახალი ინვოისი', end: true },
+  { to: '/quotes', label: 'წინადადებები', end: false },
   { to: '/customers', label: 'მყიდველები', end: false },
   { to: '/products', label: 'პროდუქტები', end: false },
   { to: '/settings', label: 'პარამეტრები', end: false },
