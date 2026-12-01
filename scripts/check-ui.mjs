@@ -1,15 +1,64 @@
-// Browser check of the running app (npm run dev must be running): npm run check:ui
-// Verifies that every menu page opens, the menu navigates, and nothing is cut off at phone width.
+// Browser check of the whole app: npm run check:ui
+// Starts its own server and client on separate ports with a throw-away database in .cache/ui-check,
+// so it never touches real data and can run while `npm run dev` is running.
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { billioEnv, root } from './env.mjs';
+import { billioEnv, binEntry, root } from './env.mjs';
 
-Object.assign(process.env, billioEnv());
-const { chromium } = await import('playwright');
+const API_PORT = 3101;
+const CLIENT_PORT = 5174;
+const BASE = `http://127.0.0.1:${CLIENT_PORT}`;
 
-const BASE = process.env.BILLIO_URL ?? 'http://127.0.0.1:5173';
+const checkDir = path.join(root, '.cache', 'ui-check');
 const shots = path.join(root, '.cache', 'screenshots');
+fs.rmSync(checkDir, { recursive: true, force: true });
+fs.mkdirSync(path.join(checkDir, 'data'), { recursive: true });
 fs.mkdirSync(shots, { recursive: true });
+
+const env = {
+  ...billioEnv(),
+  DATABASE_URL: 'file:' + path.join(checkDir, 'check.db').replace(/\\/g, '/'),
+  BILLIO_DATA_DIR: path.join(checkDir, 'data'),
+  PORT: String(API_PORT),
+  BILLIO_API_PORT: String(API_PORT),
+  BILLIO_CLIENT_PORT: String(CLIENT_PORT),
+};
+Object.assign(process.env, billioEnv());
+
+const migrate = spawnSync(process.execPath, [binEntry('prisma'), 'migrate', 'deploy'], {
+  cwd: path.join(root, 'server'),
+  env,
+  encoding: 'utf8',
+});
+if (migrate.status !== 0) {
+  console.error(migrate.stdout, migrate.stderr);
+  process.exit(1);
+}
+
+const children = [
+  spawn(process.execPath, [binEntry('tsx'), 'src/index.ts'], { cwd: path.join(root, 'server'), env, stdio: 'ignore' }),
+  spawn(process.execPath, [binEntry('vite')], { cwd: path.join(root, 'client'), env, stdio: 'ignore' }),
+];
+const stopChildren = () => children.forEach((child) => child.kill());
+process.on('exit', stopChildren);
+
+async function waitFor(url) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`${url} did not start`);
+}
+await waitFor(`http://127.0.0.1:${API_PORT}/api/health`);
+await waitFor(BASE + '/');
+
+const { chromium } = await import('playwright');
 
 const PAGES = [
   { label: 'ინვოისები', path: '/invoices', title: 'ინვოისები' },
@@ -30,7 +79,7 @@ async function overflow(page) {
     const doc = document.scrollingElement;
     const wide = [];
     for (const el of document.querySelectorAll('body *')) {
-      if (el.closest('.table-scroll') || el.closest('.sidebar')) continue;
+      if (el.closest('.table-scroll') || el.closest('.sidebar') || el.closest('dialog:not([open])')) continue;
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && (rect.right > window.innerWidth + 0.5 || rect.left < -0.5)) {
         wide.push(`${el.tagName.toLowerCase()}.${el.className}`);
@@ -40,13 +89,25 @@ async function overflow(page) {
   });
 }
 
+/** Types into a labelled auto-save field, leaves it, and waits for "saved". */
+async function fillAndSave(scope, label, value) {
+  const input = scope.getByLabel(label, { exact: true });
+  await input.fill(value);
+  await input.blur();
+  const field = input.locator('xpath=ancestor::div[contains(@class,"field")][1]');
+  await field.getByText('შენახულია ✓').waitFor({ timeout: 5000 });
+}
+
 const browser = await chromium.launch();
 try {
-  // Desktop
+  // ---------- Block 1: navigation and layout ----------
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   desktop.on('pageerror', (error) => errors.push(String(error)));
-  desktop.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+  desktop.on('console', (message) => {
+    // 400/404/409 replies are expected: the checks deliberately send invalid input.
+    if (message.type() === 'error' && !/status of 4\d\d/.test(message.text())) errors.push(message.text());
+  });
 
   await desktop.goto(BASE + '/');
   await desktop.waitForURL('**/invoices');
@@ -81,7 +142,7 @@ try {
   }));
   check(fonts.latin && fonts.georgian && fonts.logo, `fonts loaded (${fonts.body})`);
   const heights = await desktop.evaluate(() =>
-    [...document.querySelectorAll('.button, .control')]
+    [...document.querySelectorAll('main .button, main .control')]
       .filter((el) => el.checkVisibility())
       .map((el) => el.getBoundingClientRect().height),
   );
@@ -90,20 +151,168 @@ try {
 
   await desktop.getByRole('button', { name: 'წაშლა' }).click();
   check(await desktop.locator('dialog[open]').isVisible(), 'confirm dialog opens');
-  await desktop.screenshot({ path: path.join(shots, 'desktop-dialog.png') });
-  await desktop.getByRole('button', { name: 'გაუქმება' }).last().click();
+  await desktop.locator('dialog[open]').getByRole('button', { name: 'გაუქმება' }).click();
   check((await desktop.locator('dialog[open]').count()) === 0, 'confirm dialog closes');
 
-  await desktop.goto(BASE + '/invoices');
-  await desktop.screenshot({ path: path.join(shots, 'desktop-invoices.png') });
+  // ---------- Block 2: settings ----------
+  const page = desktop;
+  await page.goto(BASE + '/settings');
+  await page.getByText('კომპანია ჯერ არ არის').waitFor();
+  check(await page.getByRole('link', { name: '+ კომპანიის დამატება' }).isVisible(), 'settings: empty state and menu link to add a company');
+
+  async function createCompany(name) {
+    await page.getByRole('button', { name: '+ ახალი კომპანია' }).click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByLabel('კომპანიის სახელი').fill(name);
+    await dialog.getByRole('button', { name: 'შექმნა' }).click();
+    await dialog.waitFor({ state: 'detached' }).catch(() => {});
+    await page.locator('dialog[open]').waitFor({ state: 'hidden' });
+    await page.locator('.card').getByLabel('კომპანიის სახელი', { exact: true }).waitFor();
+    await page.waitForFunction((n) => document.querySelector('.company-switcher__select')?.selectedOptions[0]?.text === n, name);
+  }
+
+  // Empty name is rejected
+  await page.getByRole('button', { name: '+ ახალი კომპანია' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'შექმნა' }).click();
+  await page.locator('dialog[open]').getByText('სახელი სავალდებულოა').waitFor();
+  check(true, 'settings: empty company name shows an error');
+  await page.locator('dialog[open]').getByRole('button', { name: 'გაუქმება' }).click();
+
+  const pngLogo = await page.screenshot({ clip: { x: 0, y: 0, width: 120, height: 60 } });
+  const svgLogo = fs.readFileSync(path.join(root, 'logo', 'billio-mark.svg'));
+
+  // Company A
+  await createCompany('შპს ალფა');
+  check(true, 'settings: company A created and selected in the menu');
+  await fillAndSave(page, 'საიდენტიფიკაციო კოდი', '404988554');
+  await fillAndSave(page, 'მისამართი', 'თბილისი, აღმაშენებლის 129');
+  await fillAndSave(page, 'ტელეფონი', '+995 32 2 35 72 72');
+  check(true, 'settings: company A requisites saved one field at a time');
+
+  const logoCard = page.locator('.card', { hasText: 'ლოგო ინვოისზე' });
+  await logoCard.locator('input[type=file]').setInputFiles({ name: 'logo-a.png', mimeType: 'image/png', buffer: pngLogo });
+  await logoCard.locator('.image-upload__preview img').waitFor();
+  const logoA = await logoCard.locator('.image-upload__preview img').getAttribute('src');
+  check(/company-\d+\/logo-\d+\.png$/.test(logoA ?? ''), `settings: company A PNG logo uploaded (${logoA})`);
+
+  // Bad email and bad file are refused
+  const email = page.getByLabel('ელფოსტა', { exact: true });
+  await email.fill('not-an-email');
+  await email.blur();
+  await page.getByText('არასწორი ელფოსტა').waitFor({ timeout: 5000 });
+  check(true, 'settings: invalid email shows an error under the field');
+  await email.fill('');
+  await email.blur();
+
+  await logoCard.locator('input[type=file]').setInputFiles({ name: 'x.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
+  await logoCard.getByText('ფაილი უნდა იყოს PNG, JPG ან SVG სურათი').waitFor();
+  check(true, 'settings: wrong file type is refused');
+
+  // Numbering preview
+  const prefix = page.getByLabel('პრეფიქსი', { exact: true });
+  await prefix.fill('INV-2026-');
+  check((await page.locator('.number-preview__value').textContent()) === 'INV-2026-0001', 'settings: number preview updates while typing');
+  await prefix.blur();
+  await fillAndSave(page, 'შემდეგი ნომერი', '132');
+  check((await page.locator('.number-preview__value').textContent()) === 'INV-2026-0132', 'settings: number preview after saving');
+  await page.getByLabel('ნუმერაცია ყოველი წლის დასაწყისში განულდეს').check();
+  await page.locator('.checkbox', { hasText: 'განულდეს' }).getByText('შენახულია ✓').waitFor();
+  check(true, 'settings: yearly reset saved');
+  const year = new Date().getFullYear();
+  await fillAndSave(page, 'პრეფიქსი', 'INV-{YYYY}-');
+  check(
+    (await page.locator('.number-preview__value').textContent()) === `INV-${year}-0132`,
+    'settings: {YYYY} in the prefix shows the current year',
+  );
+
+  // Company B
+  await createCompany('შპს ბეტა');
+  check(
+    (await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).inputValue()) === '',
+    'settings: new company B starts with empty requisites',
+  );
+  await fillAndSave(page, 'საიდენტიფიკაციო კოდი', '205123456');
+  await fillAndSave(page, 'ვებგვერდი', 'www.beta.ge');
+  await logoCard.locator('input[type=file]').setInputFiles({ name: 'logo-b.svg', mimeType: 'image/svg+xml', buffer: svgLogo });
+  await page.waitForFunction(() => /\.svg$/.test(document.querySelector('.image-upload__preview img')?.getAttribute('src') ?? ''));
+  const logoB = await logoCard.locator('.image-upload__preview img').getAttribute('src');
+  check(/company-\d+\/logo-\d+\.svg$/.test(logoB ?? '') && logoB !== logoA, `settings: company B SVG logo uploaded (${logoB})`);
+
+  // Bank account for B: invalid IBAN first, then valid
+  await page.getByRole('button', { name: '+ ანგარიშის დამატება' }).click();
+  const form = page.getByRole('form', { name: 'ახალი ანგარიში' });
+  await form.getByLabel('ბანკი', { exact: true }).fill('სს თიბისი ბანკი');
+  await form.getByLabel('ბანკის კოდი', { exact: true }).fill('TBCBGE22');
+  await form.getByLabel('IBAN', { exact: true }).fill('GE28NB0000000101904917');
+  await form.getByRole('button', { name: 'შენახვა' }).click();
+  await form.getByText('IBAN არასწორია').waitFor();
+  check(true, 'settings: invalid IBAN shows an error');
+  await form.getByLabel('IBAN', { exact: true }).fill('GE29 NB00 0000 0101 9049 17');
+  await form.getByRole('button', { name: 'შენახვა' }).click();
+  await page.locator('.sub-card', { hasText: 'ძირითადი' }).waitFor();
+  check(true, 'settings: bank account added and marked as default');
+
+  // Template, colour and defaults for B
+  await page.getByText('ფერადი სათაურით').click();
+  await page.locator('.template-options').getByText('შენახულია ✓').waitFor();
+  await page.getByLabel('ვალუტა', { exact: true }).last().selectOption('USD');
+  await page.locator('.field', { hasText: 'ვალუტა' }).last().getByText('შენახულია ✓').waitFor();
+  check(true, 'settings: template and default currency saved');
+  await page.screenshot({ path: path.join(shots, 'desktop-settings-b.png'), fullPage: true });
+
+  // Switch back to A from the menu: nothing from B may appear
+  await page.locator('.company-switcher__select').selectOption({ label: 'შპს ალფა' });
+  await page.waitForFunction(() => document.querySelector('.page-header__subtitle')?.textContent?.startsWith('შპს ალფა'));
+  await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).waitFor();
+  const aTaxId = await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).inputValue();
+  const aWebsite = await page.getByLabel('ვებგვერდი', { exact: true }).inputValue();
+  const aLogo = await logoCard.locator('.image-upload__preview img').getAttribute('src');
+  const aAccounts = await page.locator('.sub-card').count();
+  const aTemplate = await page.locator('.template-option--selected').textContent();
+  check(aTaxId === '404988554' && aWebsite === '', `switch to A: A's requisites shown (${aTaxId}, website "${aWebsite}")`);
+  check(aLogo === logoA, 'switch to A: A\'s own logo shown');
+  check(aAccounts === 0, `switch to A: B's bank account not shown (${aAccounts})`);
+  check(aTemplate === 'კლასიკური', `switch to A: A keeps its own template (${aTemplate})`);
+  check((await page.locator('.number-preview__value').textContent()) === `INV-${new Date().getFullYear()}-0132`, 'switch to A: A keeps its own numbering');
+
+  // Reload keeps the active company and data
+  await page.reload();
+  await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).waitFor();
+  check(
+    (await page.locator('.company-switcher__select').evaluate((s) => s.selectedOptions[0].text)) === 'შპს ალფა' &&
+      (await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).inputValue()) === '404988554',
+    'reload: active company and data persist',
+  );
+  await page.screenshot({ path: path.join(shots, 'desktop-settings-a.png'), fullPage: true });
+
+  // Switch to B again
+  await page.locator('.company-switcher__select').selectOption({ label: 'შპს ბეტა' });
+  await page.waitForFunction(() => document.querySelector('.page-header__subtitle')?.textContent?.startsWith('შპს ბეტა'));
+  await page.locator('.sub-card').first().waitFor();
+  check(
+    (await page.getByLabel('საიდენტიფიკაციო კოდი', { exact: true }).inputValue()) === '205123456' &&
+      (await page.locator('.number-preview__value').textContent()) === 'INV-0001',
+    'switch to B: B\'s requisites and numbering shown',
+  );
+
+  // Delete company B (active) -> A becomes active
+  await page.locator('.company-list__item', { hasText: 'შპს ბეტა' }).getByRole('button', { name: 'წაშლა' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'წაშლა' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.company-list__item').length === 1);
+  check(
+    (await page.locator('.company-switcher__select').evaluate((s) => s.selectedOptions[0].text)) === 'შპს ალფა',
+    'delete B: A becomes active',
+  );
+
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 
-  // Phone widths
+  // ---------- Phone widths ----------
   for (const width of [320, 375]) {
     const phone = await browser.newPage({ viewport: { width, height: 720 } });
     for (const item of [...PAGES, { label: 'components', path: '/dev/components' }]) {
       await phone.goto(BASE + item.path);
       await phone.waitForSelector('h1');
+      if (item.path === '/settings') await phone.locator('.number-preview').waitFor();
       const result = await overflow(phone);
       check(
         result.scrollWidth <= result.innerWidth && result.wide.length === 0,
@@ -116,24 +325,26 @@ try {
     check(await menuButton.isVisible(), `phone ${width}px: menu button visible, sidebar collapsed`);
     check(!(await phone.locator('.sidebar').isVisible()), `phone ${width}px: menu hidden until opened`);
     await menuButton.click();
+    await phone.waitForTimeout(350);
+    check(await phone.locator('.company-switcher__select').isVisible(), `phone ${width}px: company switcher in the menu`);
     await phone.getByRole('link', { name: 'მყიდველები', exact: true }).click();
     await phone.waitForURL('**/customers');
     await phone.waitForTimeout(350);
     check(!(await phone.locator('.sidebar').isVisible()), `phone ${width}px: menu navigates and closes`);
 
     if (width === 375) {
-      await phone.screenshot({ path: path.join(shots, 'phone-customers.png') });
       await menuButton.click();
       await phone.waitForTimeout(350);
       await phone.screenshot({ path: path.join(shots, 'phone-menu-open.png') });
-      await phone.goto(BASE + '/dev/components');
-      await phone.waitForSelector('.table');
-      await phone.screenshot({ path: path.join(shots, 'phone-components.png'), fullPage: true });
+      await phone.goto(BASE + '/settings');
+      await phone.locator('.number-preview').waitFor();
+      await phone.screenshot({ path: path.join(shots, 'phone-settings.png'), fullPage: true });
     }
     await phone.close();
   }
 } finally {
   await browser.close();
+  stopChildren();
 }
 
 console.log(failures.length === 0 ? '\nAll UI checks passed.' : `\n${failures.length} check(s) failed.`);

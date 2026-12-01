@@ -1,0 +1,358 @@
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.card-intro {
+  margin-bottom: var(--space-4);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill--primary {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+/* Nested block inside a card, e.g. one bank account */
+.sub-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.sub-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sub-card__title {
+  font-weight: 600;
+}
+
+/* Image upload */
+.image-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.image-upload__preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 200px;
+  height: 96px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.image-upload__preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.image-upload__preview--empty {
+  border: 1px dashed #8fa09a;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+}
+
+.image-upload__info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.image-upload__title {
+  font-weight: 700;
+}
+
+.image-upload__description {
+  color: var(--color-text-muted);
+}
+
+.image-upload__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: var(--space-6);
+}
+
+/* Checkbox */
+.checkbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  min-height: var(--control-height);
+}
+
+.checkbox__input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.checkbox__label {
+  cursor: pointer;
+}
+
+.checkbox .field__message {
+  flex-basis: 100%;
+  padding-left: 30px;
+}
+
+/* Numbering preview */
+.number-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-primary-soft);
+}
+
+.number-preview__label {
+  color: var(--color-primary-dark);
+}
+
+.number-preview__value {
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  color: var(--color-primary-dark);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Invoice template picker */
+.template-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.template-options legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.template-options .field__message {
+  flex-basis: 100%;
+}
+
+.template-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.template-option:hover {
+  background: var(--color-bg);
+}
+
+.template-option--selected,
+.template-option--selected:hover {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.template-option:has(:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+.template-option__label {
+  font-weight: 500;
+}
+
+.template-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 96px;
+  height: 128px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+.template-thumb__head {
+  height: 12px;
+  width: 50%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.template-thumb__line {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+}
+
+.template-thumb__line--short {
+  width: 60%;
+}
+
+.template-thumb__table {
+  flex: 1;
+  margin-top: 4px;
+  border-top: 2px solid var(--accent);
+  background: repeating-linear-gradient(to bottom, transparent 0 8px, var(--color-border-row) 8px 9px);
+}
+
+.template-thumb__total {
+  align-self: flex-end;
+  width: 40%;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.template-thumb--minimal .template-thumb__head {
+  background: var(--color-text);
+  width: 40%;
+  height: 8px;
+}
+
+.template-thumb--minimal .template-thumb__table {
+  border-top: 1px solid var(--color-border-control);
+}
+
+.template-thumb--minimal .template-thumb__total {
+  background: var(--color-text);
+}
+
+.template-thumb--color .template-thumb__head {
+  margin: -10px -10px 2px;
+  width: auto;
+  height: 26px;
+  border-radius: 3px 3px 0 0;
+}
+
+/* Colour */
+.color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.color-input {
+  width: 64px;
+  height: var(--control-height);
+  padding: 4px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.color-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* Companies list */
+.company-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.company-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border-row);
+}
+
+.company-list__item:first-child {
+  padding-top: 0;
+}
+
+.company-list__item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.company-list__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.company-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@media (max-width: 480px) {
+  .image-upload__preview {
+    width: 100%;
+  }
+}

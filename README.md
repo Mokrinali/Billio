@@ -44,7 +44,7 @@ npm test
 npm run typecheck
 ```
 
-ბრაუზერის შემოწმება (`npm run dev` უნდა იყოს გაშვებული):
+ბრაუზერის შემოწმება. ის თავად უშვებს პროგრამის ცალკე ასლს სატესტო ბაზით, ასე რომ ნამდვილ მონაცემებს არ ეხება:
 
 ```
 node scripts/run.mjs playwright install chromium

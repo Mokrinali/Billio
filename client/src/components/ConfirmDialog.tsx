@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef } from 'react';
 import { Button } from './Button.tsx';
+import { Dialog } from './Dialog.tsx';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -9,6 +9,10 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   /** Use for destructive actions such as delete. */
   danger?: boolean;
+  /** Disables the buttons while the action runs. */
+  busy?: boolean;
+  /** Error from the last attempt, shown inside the dialog. */
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -20,51 +24,33 @@ export function ConfirmDialog({
   confirmLabel = 'დადასტურება',
   cancelLabel = 'გაუქმება',
   danger = false,
+  busy = false,
+  error,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const messageId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="dialog"
-      aria-labelledby={titleId}
-      aria-describedby={messageId}
-      onCancel={(event) => {
-        // Escape key: keep the open state owned by the parent.
-        event.preventDefault();
-        onCancel();
-      }}
-      onClick={(event) => {
-        if (event.target === dialogRef.current) onCancel();
-      }}
-    >
-      <div className="dialog__content">
-        <h2 id={titleId} className="dialog__title">
-          {title}
-        </h2>
-        <p id={messageId} className="dialog__message">
-          {message}
-        </p>
-        <div className="dialog__actions">
-          <Button variant="secondary" onClick={onCancel}>
+    <Dialog
+      open={open}
+      title={title}
+      description={message}
+      onClose={onCancel}
+      actions={
+        <>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
+          <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={busy}>
             {confirmLabel}
           </Button>
-        </div>
-      </div>
-    </dialog>
+        </>
+      }
+    >
+      {error && (
+        <p className="field__message field__message--error" role="alert">
+          {error}
+        </p>
+      )}
+    </Dialog>
   );
 }

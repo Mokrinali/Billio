@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import logoMark from '../../../logo/billio-mark.svg';
+import { CompanySwitcher } from './CompanySwitcher.tsx';
 
 const NAV_ITEMS = [
   { to: '/invoices', label: 'ინვოისები', end: true },
@@ -67,6 +68,7 @@ export function AppLayout() {
         <div className="sidebar__brand">
           <Brand />
         </div>
+        <CompanySwitcher />
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.to}
