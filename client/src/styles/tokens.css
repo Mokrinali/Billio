@@ -1,0 +1,75 @@
+/*
+ * Billio design tokens. The single source for colors, fonts and sizes (see docs/DESIGN.md).
+ * Components must use these variables instead of hard-coded values.
+ */
+:root {
+  /* Brand */
+  --color-primary: #0f6b5c;
+  --color-primary-dark: #0b4f44;
+  --color-primary-soft: #e3f0ec;
+
+  /* Text */
+  --color-text: #17201e;
+  --color-text-muted: #56635f;
+  --color-text-on-primary: #ffffff;
+
+  /* Surfaces and lines */
+  --color-bg: #f4f7f6;
+  --color-surface: #ffffff;
+  --color-border: #dde4e1;
+  --color-border-control: #b9c6c1;
+  --color-border-row: #edf1ef;
+
+  /* Errors and destructive actions */
+  --color-danger: #a3330b;
+  --color-danger-dark: #8a3209;
+  --color-danger-soft: #fbe3d6;
+
+  /* Invoice statuses: background / text */
+  --status-draft-bg: #e9edeb;
+  --status-draft-text: #3d4946;
+  --status-sent-bg: #dce8fa;
+  --status-sent-text: #1d3e7a;
+  --status-paid-bg: #d9efe6;
+  --status-paid-text: #0b4f44;
+  --status-overdue-bg: #fbe3d6;
+  --status-overdue-text: #8a3209;
+
+  /*
+   * Fonts. Noto Sans draws Latin letters, digits and punctuation; it has no Georgian glyphs,
+   * so Georgian text falls through to Noto Sans Georgian.
+   */
+  --font-ui: 'Noto Sans', 'Noto Sans Georgian', system-ui, sans-serif;
+  --font-logo: 'Space Grotesk', 'Noto Sans', sans-serif;
+
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 20px;
+  --font-size-stat: 24px;
+  --font-size-title: 26px;
+  --line-height: 1.45;
+
+  /* Sizes */
+  --control-height: 44px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+  --sidebar-width: 248px;
+  --topbar-height: 60px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --shadow-overlay: 0 12px 32px rgb(23 32 30 / 18%);
+  --focus-ring: 0 0 0 3px rgb(15 107 92 / 30%);
+}

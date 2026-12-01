@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import logoMark from '../../../logo/billio-mark.svg';
+
+const NAV_ITEMS = [
+  { to: '/invoices', label: 'ინვოისები', end: true },
+  { to: '/invoices/new', label: 'ახალი ინვოისი', end: true },
+  { to: '/customers', label: 'მყიდველები', end: false },
+  { to: '/products', label: 'პროდუქტები', end: false },
+  { to: '/settings', label: 'პარამეტრები', end: false },
+];
+
+function Brand() {
+  return (
+    <div className="brand">
+      <img className="brand__mark" src={logoMark} alt="" width={32} height={32} />
+      <span className="brand__name">Billio</span>
+    </div>
+  );
+}
+
+export function AppLayout() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
+
+  // Close the phone menu after navigating.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <Brand />
+        <button
+          type="button"
+          className="topbar__menu-button"
+          aria-expanded={menuOpen}
+          aria-controls="main-menu"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+            {menuOpen ? (
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            ) : (
+              <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            )}
+          </svg>
+          <span className="visually-hidden">{menuOpen ? 'მენიუს დახურვა' : 'მენიუს გახსნა'}</span>
+        </button>
+      </header>
+
+      <nav
+        id="main-menu"
+        className={menuOpen ? 'sidebar sidebar--open' : 'sidebar'}
+        aria-label="მთავარი მენიუ"
+      >
+        <div className="sidebar__brand">
+          <Brand />
+        </div>
+        {NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) => (isActive ? 'nav-link nav-link--active' : 'nav-link')}
+          >
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+
+      {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
+
+      <main className="app-main">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

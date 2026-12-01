@@ -1,0 +1,26 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from './layout/AppLayout.tsx';
+import { ComponentsPreviewPage } from './pages/ComponentsPreviewPage.tsx';
+import { CustomersPage } from './pages/CustomersPage.tsx';
+import { InvoicesPage } from './pages/InvoicesPage.tsx';
+import { NewInvoicePage } from './pages/NewInvoicePage.tsx';
+import { ProductsPage } from './pages/ProductsPage.tsx';
+import { SettingsPage } from './pages/SettingsPage.tsx';
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route index element={<Navigate to="/invoices" replace />} />
+        <Route path="invoices" element={<InvoicesPage />} />
+        <Route path="invoices/new" element={<NewInvoicePage />} />
+        <Route path="customers" element={<CustomersPage />} />
+        <Route path="products" element={<ProductsPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        {/* Developer-only preview of the shared components. Not in the menu, not in production. */}
+        {import.meta.env.DEV && <Route path="dev/components" element={<ComponentsPreviewPage />} />}
+        <Route path="*" element={<Navigate to="/invoices" replace />} />
+      </Route>
+    </Routes>
+  );
+}

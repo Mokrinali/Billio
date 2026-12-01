@@ -1,0 +1,349 @@
+// Billio database schema.
+// Money: integer minor units (tetri / cents). Percentages: basis points (1850 = 18.50%).
+// Quantities: thousandths (2500 = 2.5). SQLite has no enums, so enum-like fields are strings
+// and their allowed values are listed in the comments.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id      Int     @id @default(autoincrement())
+  name    String
+  taxId   String  @default("")
+  address String  @default("")
+  phone   String  @default("")
+  website String  @default("")
+  email   String  @default("")
+
+  logoPath            String?
+  signaturePath       String?
+  stampPath           String?
+  autoInsertSignature Boolean @default(false)
+
+  invoiceTemplate String  @default("classic") // classic | minimal | color
+  accentColor     String  @default("#0F6B5C")
+  qrEnabled       Boolean @default(false)
+
+  defaultCurrency      String @default("GEL") // GEL | USD | EUR
+  defaultVatMode       String @default("INCLUDED") // INCLUDED | ADDED | NONE
+  defaultLanguage      String @default("KA") // KA | EN | BILINGUAL
+  defaultPaymentTermId Int?
+
+  actTextTemplate String @default("")
+
+  smtpHost        String @default("")
+  smtpPort        Int?
+  smtpUser        String @default("")
+  smtpPasswordEnc String @default("") // encrypted, never returned to the client
+  smtpFromName    String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bankAccounts    BankAccount[]
+  numberSequences NumberSequence[]
+  customers       Customer[]
+  products        Product[]
+  termTemplates   TermTemplate[]
+  invoices        Invoice[]
+  quotes          Quote[]
+  acts            Act[]
+  emailTemplates  EmailTemplate[]
+}
+
+model BankAccount {
+  id        Int     @id @default(autoincrement())
+  companyId Int
+  bankName  String
+  bankCode  String  @default("")
+  iban      String
+  currency  String  @default("GEL") // GEL | USD | EUR
+  isDefault Boolean @default(false)
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+  quotes   Quote[]
+
+  @@index([companyId])
+}
+
+model NumberSequence {
+  id            Int     @id @default(autoincrement())
+  companyId     Int
+  docType       String // INVOICE | QUOTE | ACT
+  prefix        String  @default("")
+  nextNumber    Int     @default(1)
+  digits        Int     @default(1)
+  yearlyReset   Boolean @default(false)
+  lastResetYear Int?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, docType])
+}
+
+model Customer {
+  id            Int       @id @default(autoincrement())
+  companyId     Int
+  name          String
+  taxId         String    @default("")
+  address       String    @default("")
+  phone         String    @default("")
+  email         String    @default("")
+  contactPerson String    @default("")
+  note          String    @default("")
+  archivedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+  quotes   Quote[]
+
+  @@index([companyId, name])
+  @@index([companyId, taxId])
+}
+
+model Product {
+  id         Int       @id @default(autoincrement())
+  companyId  Int
+  name       String
+  unit       String    @default("")
+  price      Int       @default(0) // minor units
+  currency   String    @default("GEL") // GEL | USD | EUR
+  vatMode    String    @default("INCLUDED") // INCLUDED | ADDED | NONE
+  note       String    @default("")
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoiceItems InvoiceItem[]
+  quoteItems   QuoteItem[]
+
+  @@index([companyId, name])
+}
+
+model TermTemplate {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+  kind      String // PAYMENT | DELIVERY
+  title     String
+  text      String
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, kind])
+}
+
+model Invoice {
+  id        Int       @id @default(autoincrement())
+  companyId Int
+  number    String
+  date      DateTime
+  dueDate   DateTime?
+
+  // Customer details are copied at save time so later edits do not change old invoices.
+  customerId      Int?
+  customerName    String @default("")
+  customerTaxId   String @default("")
+  customerAddress String @default("")
+
+  bankAccountId Int?
+  currency      String @default("GEL") // GEL | USD | EUR
+  vatMode       String @default("INCLUDED") // INCLUDED | ADDED | NONE
+  vatRateBp     Int    @default(1800) // basis points
+  language      String @default("KA") // KA | EN | BILINGUAL
+
+  discountType  String? // PERCENT | AMOUNT
+  discountValue Int     @default(0) // basis points or minor units, by discountType
+
+  paymentTerms  String @default("")
+  deliveryTerms String @default("")
+  note          String @default("")
+
+  // DRAFT | SENT | PAID. "Overdue" is not stored: it is derived from dueDate and payments.
+  status String @default("DRAFT")
+
+  subtotal      Int @default(0) // minor units, before invoice-level discount
+  discountTotal Int @default(0)
+  netTotal      Int @default(0) // without VAT
+  vatTotal      Int @default(0)
+  total         Int @default(0) // payable
+
+  sentAt    DateTime?
+  deletedAt DateTime? // soft delete keeps the number reserved forever
+  quoteId   Int?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer    Customer?     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  bankAccount BankAccount?  @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  quote       Quote?        @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  items       InvoiceItem[]
+  payments    Payment[]
+  acts        Act[]
+  emailLogs   EmailLog[]
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+  @@index([companyId, status])
+  @@index([customerId])
+}
+
+model InvoiceItem {
+  id            Int     @id @default(autoincrement())
+  invoiceId     Int
+  position      Int
+  productId     Int?
+  name          String
+  unit          String  @default("")
+  quantity      Int     @default(1000) // thousandths
+  unitPrice     Int     @default(0) // minor units
+  discountType  String? // PERCENT | AMOUNT
+  discountValue Int     @default(0)
+  lineTotal     Int     @default(0) // minor units, after line discount
+
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId, position])
+}
+
+model Payment {
+  id        Int      @id @default(autoincrement())
+  invoiceId Int
+  date      DateTime
+  amount    Int // minor units
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model Quote {
+  id         Int       @id @default(autoincrement())
+  companyId  Int
+  number     String
+  date       DateTime
+  validUntil DateTime?
+
+  customerId      Int?
+  customerName    String @default("")
+  customerTaxId   String @default("")
+  customerAddress String @default("")
+
+  bankAccountId Int?
+  currency      String @default("GEL")
+  vatMode       String @default("INCLUDED")
+  vatRateBp     Int    @default(1800)
+  language      String @default("KA")
+
+  discountType  String?
+  discountValue Int     @default(0)
+
+  paymentTerms  String @default("")
+  deliveryTerms String @default("")
+  note          String @default("")
+
+  subtotal      Int @default(0)
+  discountTotal Int @default(0)
+  netTotal      Int @default(0)
+  vatTotal      Int @default(0)
+  total         Int @default(0)
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer    Customer?    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  items       QuoteItem[]
+  invoices    Invoice[]
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+}
+
+model QuoteItem {
+  id            Int     @id @default(autoincrement())
+  quoteId       Int
+  position      Int
+  productId     Int?
+  name          String
+  unit          String  @default("")
+  quantity      Int     @default(1000)
+  unitPrice     Int     @default(0)
+  discountType  String?
+  discountValue Int     @default(0)
+  lineTotal     Int     @default(0)
+
+  quote   Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([quoteId, position])
+}
+
+model Act {
+  id        Int       @id @default(autoincrement())
+  companyId Int
+  invoiceId Int
+  number    String
+  date      DateTime
+  text      String    @default("")
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, number])
+  @@index([invoiceId])
+}
+
+model EmailTemplate {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+  kind      String // INVOICE | REMINDER
+  language  String // KA | EN
+  subject   String
+  body      String
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, kind, language])
+}
+
+model EmailLog {
+  id        Int      @id @default(autoincrement())
+  invoiceId Int
+  kind      String // INVOICE | REMINDER
+  recipient String
+  subject   String
+  sentAt    DateTime @default(now())
+  success   Boolean
+  error     String   @default("")
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+// Single row (id = 1) with app-wide settings.
+model AppSettings {
+  id               Int       @id @default(1)
+  activeCompanyId  Int?
+  backupDir        String    @default("")
+  lastAutoBackupAt DateTime?
+}
