@@ -135,6 +135,8 @@
 
 /* Table */
 .table-scroll {
+  /* Positioned, so absolutely positioned content inside is clipped too. */
+  position: relative;
   overflow-x: auto;
 }
 

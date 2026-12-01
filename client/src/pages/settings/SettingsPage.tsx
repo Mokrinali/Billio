@@ -14,6 +14,7 @@ import { NumberingCard } from './NumberingCard.tsx';
 import { RequisitesCard } from './RequisitesCard.tsx';
 import { SignatureCard } from './SignatureCard.tsx';
 import { TemplateCard } from './TemplateCard.tsx';
+import { TermTemplatesCard } from './TermTemplatesCard.tsx';
 import './settings.css';
 
 export function SettingsPage() {
@@ -76,6 +77,7 @@ function CompanySettings({ companyId }: { companyId: number }) {
   const { refresh } = useCompanies();
   const [company, setCompany] = useState<CompanyDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [termsVersion, setTermsVersion] = useState(0);
 
   useEffect(() => {
     api
@@ -124,7 +126,15 @@ function CompanySettings({ companyId }: { companyId: number }) {
       <NumberingCard companyId={company.id} />
       <SignatureCard company={company} onPatch={patch} onUpload={uploadImage} onDelete={deleteImage} />
       <TemplateCard company={company} onPatch={patch} />
-      <DefaultsCard company={company} onPatch={patch} />
+      <DefaultsCard key={termsVersion} company={company} onPatch={patch} />
+      <TermTemplatesCard
+        companyId={company.id}
+        onChanged={async () => {
+          // A deleted template may have been the default; reload both.
+          setCompany(await api.get<CompanyDto>(`/companies/${companyId}`));
+          setTermsVersion((version) => version + 1);
+        }}
+      />
     </>
   );
 }

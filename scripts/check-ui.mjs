@@ -79,7 +79,8 @@ async function overflow(page) {
     const doc = document.scrollingElement;
     const wide = [];
     for (const el of document.querySelectorAll('body *')) {
-      if (el.closest('.table-scroll') || el.closest('.sidebar') || el.closest('dialog:not([open])')) continue;
+      // Content of a sideways-scrolling box is allowed to be wider; scrollWidth still catches leaks.
+      if (el.closest('.table-scroll, .sidebar, dialog:not([open])')) continue;
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && (rect.right > window.innerWidth + 0.5 || rect.left < -0.5)) {
         wide.push(`${el.tagName.toLowerCase()}.${el.className}`);
@@ -528,17 +529,183 @@ try {
   check(true, 'products: archived product hidden');
   await page.screenshot({ path: path.join(shots, 'desktop-products.png') });
 
+  // ---------- Block 5: new invoice ----------
+  // A delivery template first, so the invoice can pick it.
+  await page.goto(BASE + '/settings');
+  const termsCard = page.locator('.card', { hasText: 'გადახდისა და მიწოდების პირობების შაბლონები' });
+  await termsCard.locator('section', { hasText: 'მიწოდების პირობები' }).getByRole('button', { name: '+ შაბლონის დამატება' }).click();
+  await dialog.getByLabel('სათაური').fill('3 სამუშაო დღეში');
+  await dialog.getByLabel('ტექსტი').fill('მიწოდება თანხის მიღებიდან 3 სამუშაო დღეში.');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await termsCard.getByText('3 სამუშაო დღეში').first().waitFor();
+  check(true, 'settings: delivery term template added');
+
+  const today = new Date();
+  const todayText = `${String(today.getDate()).padStart(2, '0')}.${String(today.getMonth() + 1).padStart(2, '0')}.${year}`;
+  const total = (name) => page.locator(`[data-total="${name}"]`).textContent();
+
+  await page.goto(BASE + '/invoices/new');
+  await page.getByRole('heading', { level: 1, name: 'ახალი ინვოისი' }).waitFor();
+  await page.locator('.lines__row[data-line]').first().waitFor();
+  const numberInput = page.getByLabel('ინვოისის ნომერი');
+  check((await numberInput.inputValue()) === `INV-${year}-0132`, `invoice: next number shown (${await numberInput.inputValue()})`);
+  check((await page.getByLabel(/^თარიღი/).inputValue()) === todayText, `invoice: today's date filled (${todayText})`);
+  check(
+    (await page.getByLabel('გადახდის პირობა: ტექსტი').inputValue()) === 'გადახდა ხორციელდება 100% ავანსით.',
+    'invoice: default payment term filled in',
+  );
+
+  // Saving a finished invoice without a customer is refused
+  await page.getByRole('button', { name: 'შენახვა', exact: true }).click();
+  await page.getByText('აირჩიე მყიდველი სიიდან ან დაამატე ახალი').waitFor();
+  check(true, 'invoice: a finished invoice needs a customer');
+
+  // Customer from the list
+  await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).fill('ტოიო');
+  await page.getByRole('option', { name: /შპს ტოიოტა ცენტრი თეგეტა/ }).click();
+  check(await page.getByText('ს/კ 405006461').isVisible(), 'invoice: customer picked from the list');
+
+  // Line 1 typed by hand: the requirements example
+  await page.getByLabel('1. დასახელება').fill('MP90 ECO XTREME 5 L');
+  await page.getByLabel('1. ერთეული').fill('ცალი');
+  await page.getByLabel('1. რაოდენობა').fill('8');
+  await page.getByLabel('1. ფასი').fill('900.00');
+  check((await page.getByLabel('1. ჯამი').textContent()) === '7,200.00 ₾', 'invoice: line total 8 × 900.00 = 7,200.00 ₾');
+  check(
+    (await total('net')) === '6,101.69 ₾' && (await total('vat')) === '1,098.31 ₾' && (await total('total')) === '7,200.00 ₾',
+    'invoice: VAT included -> net 6,101.69, VAT 1,098.31, total 7,200.00',
+  );
+  check(
+    (await page.locator('[data-words="ka"]').textContent()) === 'შვიდი ათას ორასი ლარი და 00 თეთრი',
+    'invoice: amount in words "შვიდი ათას ორასი ლარი და 00 თეთრი"',
+  );
+  await page.getByLabel('დღგ', { exact: true }).selectOption('ADDED');
+  check((await total('vat')) === '1,296.00 ₾' && (await total('total')) === '8,496.00 ₾', 'invoice: VAT added -> 1,296.00 + 7,200.00 = 8,496.00');
+  await page.getByLabel('დღგ', { exact: true }).selectOption('NONE');
+  check((await total('total')) === '7,200.00 ₾' && (await page.locator('[data-total="vat"]').count()) === 0, 'invoice: no VAT -> 7,200.00, no VAT rows');
+  await page.getByLabel('დღგ', { exact: true }).selectOption('INCLUDED');
+
+  // Line 2 from the product list, with a line discount
+  await page.getByRole('button', { name: '+ პოზიციის დამატება' }).click();
+  await page.getByLabel('2. დასახელება').fill('კონსულ');
+  await page.getByRole('option', { name: /კონსულტაცია/ }).click();
+  check(
+    (await page.getByLabel('2. ერთეული').inputValue()) === 'საათი' && (await page.getByLabel('2. ფასი').inputValue()) === '175.00',
+    'invoice: product picked -> unit and price filled',
+  );
+  await page.getByLabel('2. რაოდენობა').fill('2');
+  await page.getByLabel('2. ფასდაკლება', { exact: true }).fill('10');
+  check((await page.getByLabel('2. ჯამი').textContent()) === '315.00 ₾', 'invoice: line discount 10% -> 2 × 175 − 10% = 315.00');
+
+  // Discount on the total
+  await page.getByLabel('ფასდაკლება ჯამზე').fill('15');
+  await page.getByLabel('ჯამის ფასდაკლების ტიპი').selectOption('AMOUNT');
+  check(
+    (await total('subtotal')) === '7,515.00 ₾' && (await total('discount')) === '−15.00 ₾' && (await total('total')) === '7,500.00 ₾',
+    'invoice: subtotal 7,515.00 − 15.00 = 7,500.00',
+  );
+  check((await total('net')) === '6,355.93 ₾' && (await total('vat')) === '1,144.07 ₾', 'invoice: 7,500.00 -> net 6,355.93 + VAT 1,144.07');
+
+  // Bad quantity blocks saving
+  await page.getByRole('button', { name: '+ პოზიციის დამატება' }).click();
+  await page.getByLabel('3. დასახელება').fill('ცუდი');
+  await page.getByLabel('3. რაოდენობა').fill('ორი');
+  await page.getByText('რიცხვი, მაქს. 3 ათწილადი').waitFor();
+  await page.getByRole('button', { name: 'შენახვა', exact: true }).click();
+  await page.getByText('გაასწორე მონიშნული ველები.').waitFor();
+  check(page.url().endsWith('/invoices/new'), 'invoice: a line with a bad quantity blocks saving');
+  await page.getByLabel('3. პოზიციის წაშლა').click();
+  check((await page.locator('.lines__row[data-line]').count()) === 2, 'invoice: line deleted');
+
+  // Move line 2 up
+  await page.getByLabel('2. ზემოთ აწევა').click();
+  check((await page.getByLabel('1. დასახელება').inputValue()) === 'კონსულტაცია', 'invoice: line moved up');
+
+  // Languages
+  await page.getByLabel('ინვოისის ენა').selectOption('EN');
+  check(
+    (await page.locator('[data-words="en"]').textContent()) === 'Seven thousand five hundred lari and 00 tetri' &&
+      (await page.locator('[data-words="ka"]').count()) === 0,
+    'invoice: English amount in words',
+  );
+  check((await page.locator('.preview__title').textContent()).startsWith('Invoice №'), 'invoice: preview in English');
+  await page.getByLabel('ინვოისის ენა').selectOption('BILINGUAL');
+  check((await page.locator('[data-words]').count()) === 2, 'invoice: bilingual shows both');
+  await page.getByLabel('ინვოისის ენა').selectOption('KA');
+
+  // Terms
+  await page.getByLabel('მიწოდების პირობა', { exact: true }).selectOption({ label: '3 სამუშაო დღეში' });
+  check(
+    (await page.getByLabel('მიწოდების პირობა: ტექსტი').inputValue()) === 'მიწოდება თანხის მიღებიდან 3 სამუშაო დღეში.',
+    'invoice: delivery template fills the text',
+  );
+  await page.getByLabel('გადახდის პირობა: ტექსტი').fill('გადახდა 5 დღეში.');
+  await page.getByLabel(/^გადახდის ვადა/).fill('31.12.2026');
+  await page.locator('.editor').getByLabel('შენიშვნა', { exact: true }).fill('თანხა მოიცავს ტრანსპორტირებას');
+
+  // New customer from the invoice
+  await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).fill('');
+  await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).focus();
+  await page.getByRole('option', { name: '+ ახალი მყიდველი' }).click();
+  await dialog.getByLabel('სახელი', { exact: true }).fill('შპს ახალი მყიდველი');
+  await dialog.getByLabel('საიდენტიფიკაციო კოდი').fill('206111222');
+  await dialog.getByRole('button', { name: 'შენახვა' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  check((await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).inputValue()) === 'შპს ახალი მყიდველი', 'invoice: new customer added from the invoice and selected');
+  await page.screenshot({ path: path.join(shots, 'desktop-invoice-new.png'), fullPage: true });
+
+  // Save
+  await page.getByRole('button', { name: 'შენახვა', exact: true }).click();
+  await page.waitForURL(/\/invoices\/\d+\/edit$/);
+  await page.getByText(`ინვოისი შენახულია: № INV-${year}-0132`).waitFor();
+  check(true, `invoice: saved as INV-${year}-0132`);
+  const invoiceUrl = page.url().replace(BASE, '');
+
+  await page.reload();
+  await page.getByRole('heading', { level: 1, name: `ინვოისი № INV-${year}-0132` }).waitFor();
+  await page.locator('[data-total="total"]').waitFor();
+  check(
+    (await total('total')) === '7,500.00 ₾' &&
+      (await page.locator('.lines__row[data-line]').count()) === 2 &&
+      (await page.getByLabel('1. დასახელება').inputValue()) === 'კონსულტაცია' &&
+      (await page.getByLabel(/^გადახდის ვადა/).inputValue()) === '31.12.2026' &&
+      (await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).inputValue()) === 'შპს ახალი მყიდველი',
+    'invoice: everything is there after reloading',
+  );
+
+  // Next invoice: next number; a used number typed by hand is refused
+  await page.goto(BASE + '/invoices/new');
+  await page.getByRole('heading', { level: 1, name: 'ახალი ინვოისი' }).waitFor();
+  await page.waitForFunction((n) => document.querySelector('[aria-labelledby="number-label"]')?.value === n, `INV-${year}-0133`);
+  check(true, `invoice: next one gets INV-${year}-0133`);
+  await page.getByRole('button', { name: 'შეცვლა', exact: true }).click();
+  await page.getByText('ხელით შეცვლილი ნომერი').waitFor();
+  await page.getByLabel('ინვოისის ნომერი').fill(`INV-${year}-0132`);
+  await page.getByRole('button', { name: 'მონახაზად შენახვა' }).click();
+  await page.getByText('ეს ნომერი უკვე გამოყენებულია').first().waitFor();
+  check(page.url().endsWith('/invoices/new'), 'invoice: a used number typed by hand is refused');
+  await page.getByLabel('ინვოისის ნომერი').fill('ხელით-1');
+  await page.getByRole('button', { name: 'მონახაზად შენახვა' }).click();
+  await page.getByText('მონახაზი შენახულია: № ხელით-1').waitFor();
+  check(true, 'invoice: an empty draft with a hand-typed number is saved');
+
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 
   // ---------- Phone widths ----------
   for (const width of [320, 375]) {
     const phone = await browser.newPage({ viewport: { width, height: 720 } });
-    for (const item of [...PAGES, { label: 'customer', path: customerUrl }, { label: 'components', path: '/dev/components' }]) {
+    for (const item of [
+      ...PAGES,
+      { label: 'customer', path: customerUrl },
+      { label: 'invoice', path: invoiceUrl },
+      { label: 'components', path: '/dev/components' },
+    ]) {
       await phone.goto(BASE + item.path);
       await phone.waitForSelector('h1');
       if (item.path === '/settings') await phone.locator('.number-preview').waitFor();
       if (item.path === '/customers' || item.path === '/products') await phone.locator('table.table').waitFor();
       if (item.path === customerUrl) await phone.locator('.details').waitFor();
+      if (item.path === '/invoices/new' || item.path === invoiceUrl) await phone.locator('[data-total="total"]').waitFor();
       const result = await overflow(phone);
       check(
         result.scrollWidth <= result.innerWidth && result.wide.length === 0,
@@ -588,6 +755,9 @@ try {
       });
       check(dialogOverflow, 'phone 375px: import dialog fits the screen width');
       await phone.screenshot({ path: path.join(shots, 'phone-import.png') });
+      await phone.goto(BASE + invoiceUrl);
+      await phone.locator('[data-total="total"]').waitFor();
+      await phone.screenshot({ path: path.join(shots, 'phone-invoice.png'), fullPage: true });
     }
     await phone.close();
   }

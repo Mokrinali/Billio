@@ -4,7 +4,7 @@ import { ComponentsPreviewPage } from './pages/ComponentsPreviewPage.tsx';
 import { CustomerPage } from './pages/customers/CustomerPage.tsx';
 import { CustomersPage } from './pages/customers/CustomersPage.tsx';
 import { InvoicesPage } from './pages/InvoicesPage.tsx';
-import { NewInvoicePage } from './pages/NewInvoicePage.tsx';
+import { InvoiceEditorPage } from './pages/invoices/InvoiceEditorPage.tsx';
 import { ProductsPage } from './pages/products/ProductsPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
 
@@ -14,7 +14,8 @@ export function App() {
       <Route element={<AppLayout />}>
         <Route index element={<Navigate to="/invoices" replace />} />
         <Route path="invoices" element={<InvoicesPage />} />
-        <Route path="invoices/new" element={<NewInvoicePage />} />
+        <Route path="invoices/new" element={<InvoiceEditorPage />} />
+        <Route path="invoices/:id/edit" element={<InvoiceEditorPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/:id" element={<CustomerPage />} />
         <Route path="products" element={<ProductsPage />} />

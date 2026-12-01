@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, parseDate } from './date.ts';
+import { addDaysIso, displayToIso, formatDate, isIsoDate, isoToDisplay, parseDate, toIsoDate } from './date.ts';
 
 describe('formatDate', () => {
   it('formats as dd.mm.yyyy', () => {
     expect(formatDate(new Date(2026, 11, 10))).toBe('10.12.2026');
     expect(formatDate(new Date(2026, 0, 5))).toBe('05.01.2026');
+  });
+});
+
+describe('ISO dates', () => {
+  it('converts between display and ISO', () => {
+    expect(toIsoDate(new Date(2026, 11, 10))).toBe('2026-12-10');
+    expect(isoToDisplay('2026-12-10')).toBe('10.12.2026');
+    expect(isoToDisplay('2026-12-10T00:00:00.000Z')).toBe('10.12.2026');
+    expect(displayToIso('5.1.2026')).toBe('2026-01-05');
+    expect(displayToIso('31.02.2026')).toBeNull();
+  });
+
+  it('validates ISO dates', () => {
+    expect(isIsoDate('2026-12-10')).toBe(true);
+    expect(isIsoDate('2026-02-30')).toBe(false);
+    expect(isIsoDate('10.12.2026')).toBe(false);
+  });
+
+  it('adds days across months and years', () => {
+    expect(addDaysIso('2026-12-25', 10)).toBe('2027-01-04');
+    expect(addDaysIso('2026-02-27', 2)).toBe('2026-03-01');
   });
 });
 

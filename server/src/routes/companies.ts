@@ -5,10 +5,8 @@ import {
   LANGUAGES,
   MAX_IMAGE_BYTES,
   NUMBERING_LIMITS,
-  TERM_KINDS,
   VAT_MODES,
   type ImageKind,
-  type TermTemplateDto,
 } from '@billio/shared';
 import express, { Router } from 'express';
 import { z } from 'zod';
@@ -192,19 +190,4 @@ companiesRouter.patch('/companies/:id/numbering', async (req, res) => {
     data: { ...patch, lastResetYear: new Date().getFullYear() },
   });
   res.json(toNumberingDto(updated));
-});
-
-// Term templates (read-only here; managed in block 5)
-
-companiesRouter.get('/companies/:id/term-templates', async (req, res) => {
-  const id = idParam(req.params.id);
-  await getCompanyOr404(id);
-  const kind = parse(z.enum(TERM_KINDS).optional(), req.query.kind);
-  const terms = await prisma.termTemplate.findMany({
-    where: { companyId: id, ...(kind ? { kind } : {}) },
-    orderBy: { id: 'asc' },
-  });
-  res.json(
-    terms.map((term): TermTemplateDto => ({ id: term.id, kind: term.kind as TermTemplateDto['kind'], title: term.title, text: term.text })),
-  );
 });

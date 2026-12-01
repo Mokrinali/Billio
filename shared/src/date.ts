@@ -7,6 +7,39 @@ export function formatDate(date: Date): string {
   return `${day}.${month}.${date.getFullYear()}`;
 }
 
+/** Date -> "2026-12-10" (local calendar day). This is how dates travel between browser and server. */
+export function toIsoDate(date: Date): string {
+  const month = (date.getMonth() + 1).toString().padStart(2, '0');
+  const day = date.getDate().toString().padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** "2026-12-10" -> "10.12.2026" */
+export function isoToDisplay(iso: string): string {
+  const [year, month, day] = iso.slice(0, 10).split('-');
+  return `${day}.${month}.${year}`;
+}
+
+/** "10.12.2026" -> "2026-12-10", or null when invalid. */
+export function displayToIso(input: string): string | null {
+  const date = parseDate(input);
+  return date ? toIsoDate(date) : null;
+}
+
+/** True for a real calendar day written as YYYY-MM-DD. */
+export function isIsoDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return toIsoDate(date) === value;
+}
+
+/** "2026-12-10" plus 10 days -> "2026-12-20" */
+export function addDaysIso(iso: string, days: number): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  return toIsoDate(new Date(year!, month! - 1, day! + days));
+}
+
 /** "10.12.2026" -> Date at local midnight. Returns null for invalid or impossible dates. */
 export function parseDate(input: string): Date | null {
   const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(input.trim());

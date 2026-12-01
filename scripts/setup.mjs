@@ -9,8 +9,8 @@ export function setup() {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  const clientGenerated = fs.existsSync(path.join(root, 'node_modules', '.prisma', 'client', 'index.js'));
-  if (!clientGenerated && prisma(['generate']) !== 0) {
+  // Always regenerate: after `git pull` the schema may have changed. It takes well under a second.
+  if (prisma(['generate']) !== 0) {
     throw new Error('prisma generate failed');
   }
   if (prisma(['migrate', 'deploy']) !== 0) {

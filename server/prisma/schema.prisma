@@ -156,6 +156,10 @@ model Invoice {
   customerAddress String @default("")
 
   bankAccountId Int?
+  // Bank details copied at save time, like the customer details.
+  bankName      String @default("")
+  bankCode      String @default("")
+  iban          String @default("")
   currency      String @default("GEL") // GEL | USD | EUR
   vatMode       String @default("INCLUDED") // INCLUDED | ADDED | NONE
   vatRateBp     Int    @default(1800) // basis points

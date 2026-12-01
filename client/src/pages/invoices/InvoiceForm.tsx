@@ -1,0 +1,385 @@
+import { CURRENCIES, LANGUAGES, VAT_MODES, formatIban, type CustomerDto, type InvoiceDto, type InvoiceInput } from '@billio/shared';
+import { useMemo, useState } from 'react';
+import { api, ApiError, errorMessage } from '../../api.ts';
+import { Button } from '../../components/Button.tsx';
+import { Card } from '../../components/Card.tsx';
+import { Combobox } from '../../components/Combobox.tsx';
+import { DateField } from '../../components/DateField.tsx';
+import { Field } from '../../components/Field.tsx';
+import { Select } from '../../components/Select.tsx';
+import { TextAreaField } from '../../components/TextAreaField.tsx';
+import { Page } from '../../layout/Page.tsx';
+import { CustomerFormDialog } from '../customers/CustomerFormDialog.tsx';
+import type { EditorData } from './InvoiceEditorPage.tsx';
+import { InvoicePreview } from './InvoicePreview.tsx';
+import { draftLineIndex, evaluate, hasErrors, toInput, type InvoiceDraft, type LineErrors } from './invoiceDraft.ts';
+import { LineItems } from './LineItems.tsx';
+import { TotalsCard } from './TotalsCard.tsx';
+
+const CURRENCY_OPTIONS = CURRENCIES.map((value) => ({
+  value,
+  label: { GEL: 'ლარი (₾)', USD: 'დოლარი ($)', EUR: 'ევრო (€)' }[value],
+}));
+const VAT_OPTIONS = VAT_MODES.map((value) => ({
+  value,
+  label: { INCLUDED: 'ფასი მოიცავს დღგ-ს (18%)', ADDED: 'დღგ ემატება ფასს (18%)', NONE: 'დღგ-ს არგადამხდელი' }[value],
+}));
+const LANGUAGE_OPTIONS = LANGUAGES.map((value) => ({ value, label: { KA: 'ქართული', EN: 'English', BILINGUAL: 'ორენოვანი' }[value] }));
+
+type FieldErrors = Partial<Record<'number' | 'date' | 'dueDate' | 'customerId' | 'bankAccountId' | 'items', string>>;
+
+interface InvoiceFormProps {
+  data: EditorData;
+  savedMessage?: string;
+  onSaved: (invoice: InvoiceDto, status: InvoiceInput['status']) => void;
+}
+
+export function InvoiceForm({ data, savedMessage, onSaved }: InvoiceFormProps) {
+  const { company, products, accounts, paymentTerms, deliveryTerms, invoice } = data;
+  const [draft, setDraft] = useState<InvoiceDraft>(data.draft);
+  const [customers, setCustomers] = useState<CustomerDto[]>(data.customers);
+  const [customerText, setCustomerText] = useState(() => customers.find((c) => c.id === data.draft.customerId)?.name ?? invoice?.customerName ?? '');
+  const [customerDialog, setCustomerDialog] = useState(false);
+  const [editingNumber, setEditingNumber] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [serverLineErrors, setServerLineErrors] = useState<Record<number, LineErrors>>({});
+  const [banner, setBanner] = useState<{ kind: 'error' | 'success'; text: string } | null>(
+    savedMessage ? { kind: 'success', text: savedMessage } : null,
+  );
+  const [saving, setSaving] = useState<InvoiceInput['status'] | null>(null);
+
+  // Reload the form when the page receives a freshly saved invoice.
+  const [shownDraft, setShownDraft] = useState(data.draft);
+  if (shownDraft !== data.draft) {
+    setShownDraft(data.draft);
+    setDraft(data.draft);
+    setEditingNumber(false);
+    if (savedMessage) setBanner({ kind: 'success', text: savedMessage });
+  }
+
+  const evaluation = useMemo(() => evaluate(draft), [draft]);
+  const lineErrors = draft.items.map((_, index) => ({ ...serverLineErrors[index], ...evaluation.lineErrors[index] }));
+
+  const set = (changes: Partial<InvoiceDraft>) => {
+    setDraft((current) => ({ ...current, ...changes }));
+    // An error message is about the previous attempt; editing starts a new one.
+    if (banner?.kind === 'error') setBanner(null);
+    const touched = Object.keys(changes) as (keyof FieldErrors)[];
+    if (touched.some((key) => fieldErrors[key])) {
+      setFieldErrors((current) => {
+        const next = { ...current };
+        for (const key of touched) delete next[key];
+        return next;
+      });
+    }
+  };
+
+  const customerOptions = useMemo(() => {
+    const needle = customerText.trim().toLocaleLowerCase('ka');
+    const selected = customers.find((c) => c.id === draft.customerId);
+    const filter = selected && selected.name === customerText ? '' : needle;
+    return customers
+      .filter((c) => !filter || c.name.toLocaleLowerCase('ka').includes(filter) || c.taxId.includes(filter))
+      .slice(0, 10)
+      .map((c) => ({ id: c.id, label: c.name, detail: `ს/კ ${c.taxId}` }));
+  }, [customers, customerText, draft.customerId]);
+
+  const selectedCustomer = customers.find((c) => c.id === draft.customerId);
+  const autoNumber = draft.number === null;
+  const shownNumber = draft.number ?? (invoice ? invoice.number : data.nextNumber);
+
+  const save = async (status: InvoiceInput['status']) => {
+    setBanner(null);
+    setServerLineErrors({});
+    const localErrors: FieldErrors = {};
+    if (!draft.date) localErrors.date = 'თარიღი სავალდებულოა';
+    if (status === 'SENT' && !draft.customerId) localErrors.customerId = 'აირჩიე მყიდველი სიიდან ან დაამატე ახალი';
+    if (status === 'SENT' && evaluation.inputs.length === 0) localErrors.items = 'დაამატე ერთი პოზიცია მაინც';
+    if (draft.number !== null && draft.number.trim() === '') localErrors.number = 'ნომერი ცარიელია';
+    if (Object.keys(localErrors).length > 0 || hasErrors(evaluation)) {
+      setFieldErrors(localErrors);
+      setBanner({ kind: 'error', text: 'გაასწორე მონიშნული ველები.' });
+      return;
+    }
+
+    setSaving(status);
+    try {
+      const body = toInput(draft, status, evaluation);
+      const saved = invoice
+        ? await api.put<InvoiceDto>(`/invoices/${invoice.id}`, body)
+        : await api.post<InvoiceDto>(`/companies/${company.id}/invoices`, body);
+      setFieldErrors({});
+      onSaved(saved, status);
+    } catch (e) {
+      const field = e instanceof ApiError ? e.field : undefined;
+      const match = field ? /^items\.(\d+)\.(\w+)$/.exec(field) : null;
+      if (match) {
+        const index = draftLineIndex(evaluation, Number(match[1]));
+        if (index !== undefined) setServerLineErrors({ [index]: { [match[2]!]: errorMessage(e) } });
+      } else if (field && ['number', 'date', 'dueDate', 'customerId', 'bankAccountId', 'items'].includes(field)) {
+        setFieldErrors({ [field]: errorMessage(e) });
+      }
+      setBanner({ kind: 'error', text: errorMessage(e) });
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const title = invoice ? `ინვოისი № ${invoice.number}` : 'ახალი ინვოისი';
+  const subtitle = invoice
+    ? invoice.status === 'DRAFT'
+      ? 'მონახაზი'
+      : 'შენახული ინვოისი'
+    : 'ნომერი და თარიღი ავტომატურად ივსება';
+
+  return (
+    <Page
+      title={title}
+      subtitle={subtitle}
+      actions={
+        <>
+          <Button variant="secondary" disabled={saving !== null} onClick={() => void save('DRAFT')}>
+            {saving === 'DRAFT' ? 'ინახება…' : 'მონახაზად შენახვა'}
+          </Button>
+          <Button disabled={saving !== null} onClick={() => void save('SENT')}>
+            {saving === 'SENT' ? 'ინახება…' : 'შენახვა'}
+          </Button>
+          <Button variant="secondary" disabled title="PDF ჯერ არ არის ხელმისაწვდომი">
+            PDF
+          </Button>
+        </>
+      }
+    >
+      {banner && (
+        <p className={banner.kind === 'error' ? 'banner banner--error' : 'banner banner--success'} role={banner.kind === 'error' ? 'alert' : 'status'}>
+          {banner.text}
+        </p>
+      )}
+
+      <div className="editor">
+        <div className="editor__main">
+          <Card>
+            <div className="form-grid editor__header">
+              <div className="field">
+                <span className="field__label" id="number-label">
+                  ინვოისის ნომერი {!invoice && autoNumber && <span className="badge-auto">ავტო</span>}
+                </span>
+                {/* A saved invoice keeps its number read-only until "შეცვლა" is pressed. */}
+                {editingNumber || (!invoice && !autoNumber) ? (
+                  <>
+                    <input
+                      className={fieldErrors.number ? 'control control--invalid' : 'control'}
+                      aria-labelledby="number-label"
+                      value={draft.number ?? ''}
+                      onChange={(event) => set({ number: event.target.value })}
+                    />
+                    <p className={fieldErrors.number ? 'field__message field__message--error' : 'field__message field__message--warning'}>
+                      {fieldErrors.number ?? 'ხელით შეცვლილი ნომერი. დარწმუნდი, რომ არ მეორდება.'}
+                    </p>
+                    {!invoice && (
+                      <button
+                        type="button"
+                        className="link-button link-button--small"
+                        onClick={() => {
+                          set({ number: null });
+                          setEditingNumber(false);
+                        }}
+                      >
+                        ავტომატურ ნომერზე დაბრუნება
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="number-display">
+                      <input className="control control--readonly" aria-labelledby="number-label" value={shownNumber} readOnly />
+                      <button
+                        type="button"
+                        className="link-button link-button--small"
+                        onClick={() => {
+                          set({ number: shownNumber });
+                          setEditingNumber(true);
+                        }}
+                      >
+                        შეცვლა
+                      </button>
+                    </div>
+                    <p className="field__message">{invoice ? 'შენახული ნომერი' : 'შემდეგი თავისუფალი ნომერი, მიენიჭება შენახვისას'}</p>
+                  </>
+                )}
+              </div>
+              <DateField
+                label="თარიღი"
+                badge={invoice ? undefined : 'ავტო'}
+                value={draft.date}
+                onChange={(date) => set({ date })}
+                hint="დღევანდელი, შეცვლა შესაძლებელია"
+                error={fieldErrors.date}
+              />
+              <DateField
+                label="გადახდის ვადა"
+                value={draft.dueDate}
+                optional
+                onChange={(dueDate) => set({ dueDate })}
+                hint="არასავალდებულო"
+                error={fieldErrors.dueDate}
+              />
+              <Combobox
+                label="მყიდველი"
+                value={customerText}
+                placeholder="სახელი ან ს/კ"
+                options={customerOptions}
+                emptyText="ვერ მოიძებნა"
+                onInputChange={(text) => {
+                  setCustomerText(text);
+                  if (draft.customerId) set({ customerId: null });
+                }}
+                onSelect={(option) => {
+                  setCustomerText(option.label);
+                  set({ customerId: option.id });
+                }}
+                action={{ label: '+ ახალი მყიდველი', onSelect: () => setCustomerDialog(true) }}
+                error={fieldErrors.customerId}
+                hint={selectedCustomer ? `ს/კ ${selectedCustomer.taxId}${selectedCustomer.address ? `, ${selectedCustomer.address}` : ''}` : undefined}
+              />
+              <Select
+                label="ვალუტა"
+                value={draft.currency}
+                options={CURRENCY_OPTIONS}
+                onChange={(event) => set({ currency: event.target.value as InvoiceDraft['currency'] })}
+              />
+              <Select
+                label="დღგ"
+                value={draft.vatMode}
+                options={VAT_OPTIONS}
+                onChange={(event) => set({ vatMode: event.target.value as InvoiceDraft['vatMode'] })}
+              />
+              <Select
+                label="ინვოისის ენა"
+                value={draft.language}
+                options={LANGUAGE_OPTIONS}
+                hint="ცვლის ინვოისის დოკუმენტს, არა პროგრამას"
+                onChange={(event) => set({ language: event.target.value as InvoiceDraft['language'] })}
+              />
+            </div>
+          </Card>
+
+          <Card title="პოზიციები">
+            <LineItems
+              items={draft.items}
+              errors={lineErrors}
+              lineTotals={evaluation.lineTotals}
+              currency={draft.currency}
+              vatMode={draft.vatMode}
+              products={products}
+              onChange={(items) => {
+                set({ items });
+                setServerLineErrors({});
+                if (fieldErrors.items) setFieldErrors((current) => ({ ...current, items: undefined }));
+              }}
+            />
+            {fieldErrors.items && <p className="field__message field__message--error">{fieldErrors.items}</p>}
+          </Card>
+
+          <Card title="პირობები და რეკვიზიტები">
+            <div className="form-grid">
+              <TermPicker
+                label="გადახდის პირობა"
+                templates={paymentTerms}
+                value={draft.paymentTerms}
+                onChange={(paymentTerms) => set({ paymentTerms })}
+              />
+              <TermPicker
+                label="მიწოდების პირობა"
+                templates={deliveryTerms}
+                value={draft.deliveryTerms}
+                onChange={(deliveryTerms) => set({ deliveryTerms })}
+              />
+              <Select
+                label="საბანკო ანგარიში"
+                value={draft.bankAccountId === null ? '' : String(draft.bankAccountId)}
+                placeholder={accounts.length === 0 ? 'ანგარიში არ არის (დაამატე პარამეტრებში)' : 'არ ჩანდეს ინვოისზე'}
+                options={accounts.map((account) => ({
+                  value: String(account.id),
+                  label: `${account.bankName} — ${formatIban(account.iban)} (${account.currency})`,
+                }))}
+                error={fieldErrors.bankAccountId}
+                onChange={(event) => set({ bankAccountId: event.target.value === '' ? null : Number(event.target.value) })}
+              />
+              <TextAreaField label="შენიშვნა" value={draft.note} rows={2} onChange={(event) => set({ note: event.target.value })} />
+            </div>
+          </Card>
+        </div>
+
+        <aside className="editor__side" aria-label="ჯამი და გადახედვა">
+          <TotalsCard
+            totals={evaluation.totals}
+            currency={draft.currency}
+            vatMode={draft.vatMode}
+            language={draft.language}
+            discountType={draft.discountType}
+            discount={draft.discount}
+            discountError={evaluation.discountError}
+            onDiscountChange={(changes) => set(changes)}
+          />
+          <InvoicePreview
+            company={company}
+            draft={draft}
+            evaluation={evaluation}
+            number={shownNumber}
+            customerName={selectedCustomer?.name ?? ''}
+          />
+        </aside>
+      </div>
+
+      <CustomerFormDialog
+        open={customerDialog}
+        companyId={company.id}
+        onClose={() => setCustomerDialog(false)}
+        onSaved={(created) => {
+          setCustomers((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name, 'ka')));
+          setCustomerText(created.name);
+          set({ customerId: created.id });
+          setCustomerDialog(false);
+        }}
+      />
+    </Page>
+  );
+}
+
+/** Template dropdown that fills an editable text box. */
+function TermPicker({
+  label,
+  templates,
+  value,
+  onChange,
+}: {
+  label: string;
+  templates: { id: number; title: string; text: string }[];
+  value: string;
+  onChange: (text: string) => void;
+}) {
+  const [chosen, setChosen] = useState(() => String(templates.find((t) => t.text === value)?.id ?? ''));
+  return (
+    <div className="stack term-picker">
+      <Select
+        label={label}
+        value={chosen}
+        placeholder={templates.length === 0 ? 'შაბლონი არ არის (დაამატე პარამეტრებში)' : 'შაბლონის არჩევა'}
+        options={templates.map((t) => ({ value: String(t.id), label: t.title }))}
+        onChange={(event) => {
+          setChosen(event.target.value);
+          const template = templates.find((t) => String(t.id) === event.target.value);
+          if (template) onChange(template.text);
+        }}
+      />
+      <TextAreaField
+        label={`${label}: ტექსტი`}
+        value={value}
+        rows={2}
+        onChange={(event) => onChange(event.target.value)}
+        hint="შეგიძლია შეცვალო"
+      />
+    </div>
+  );
+}

@@ -2,6 +2,7 @@
 import type { Currency } from './money.ts';
 import type { ImageKind, InvoiceTemplate, Language, TermKind, VatMode } from './constants.ts';
 import type { ProductInput } from './products.ts';
+import type { DiscountType } from './invoiceMath.ts';
 
 export interface CompanyListItem {
   id: number;
@@ -126,6 +127,77 @@ export interface ProductImportResult {
   failed: number;
   /** False for a preview (dry run). */
   saved: boolean;
+}
+
+export type InvoiceStatus = 'DRAFT' | 'SENT' | 'PAID';
+
+export interface InvoiceItemInput {
+  productId: number | null;
+  name: string;
+  unit: string;
+  /** Thousandths */
+  quantity: number;
+  /** Minor units */
+  unitPrice: number;
+  discountType: DiscountType | null;
+  /** Basis points for PERCENT, minor units for AMOUNT */
+  discountValue: number;
+}
+
+export interface InvoiceItemDto extends InvoiceItemInput {
+  id: number;
+  position: number;
+  lineTotal: number;
+}
+
+/** What the invoice form sends. Totals are always computed by the server. */
+export interface InvoiceInput {
+  /** DRAFT: may be incomplete. SENT: complete invoice. */
+  status: 'DRAFT' | 'SENT';
+  /** Null: assign the next number automatically when saving. */
+  number: string | null;
+  /** YYYY-MM-DD */
+  date: string;
+  dueDate: string | null;
+  customerId: number | null;
+  bankAccountId: number | null;
+  currency: Currency;
+  vatMode: VatMode;
+  language: Language;
+  discountType: DiscountType | null;
+  discountValue: number;
+  paymentTerms: string;
+  deliveryTerms: string;
+  note: string;
+  items: InvoiceItemInput[];
+}
+
+export interface InvoiceDto extends Omit<InvoiceInput, 'number' | 'items' | 'status'> {
+  id: number;
+  companyId: number;
+  number: string;
+  status: InvoiceStatus;
+  customerName: string;
+  customerTaxId: string;
+  customerAddress: string;
+  bankName: string;
+  bankCode: string;
+  iban: string;
+  vatRateBp: number;
+  subtotal: number;
+  discountTotal: number;
+  netTotal: number;
+  vatTotal: number;
+  total: number;
+  items: InvoiceItemDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TermTemplateInput {
+  kind: TermKind;
+  title: string;
+  text: string;
 }
 
 export interface AppSettingsDto {
