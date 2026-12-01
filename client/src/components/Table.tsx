@@ -6,7 +6,14 @@ export interface TableColumn<Row> {
   align?: 'left' | 'right';
   /** CSS width, e.g. "110px". Columns without a width share the remaining space. */
   width?: string;
+  /** Clicking the header sorts by this column (needs `sort` and `onSort` on the table). */
+  sortable?: boolean;
   render: (row: Row) => ReactNode;
+}
+
+export interface TableSort {
+  key: string;
+  dir: 'asc' | 'desc';
 }
 
 interface TableProps<Row> {
@@ -17,9 +24,11 @@ interface TableProps<Row> {
   empty?: ReactNode;
   /** Narrower screens scroll the table sideways inside its box instead of squeezing it. */
   minWidth?: number;
+  sort?: TableSort;
+  onSort?: (key: string) => void;
 }
 
-export function Table<Row>({ columns, rows, rowKey, empty, minWidth = 640 }: TableProps<Row>) {
+export function Table<Row>({ columns, rows, rowKey, empty, minWidth = 640, sort, onSort }: TableProps<Row>) {
   if (rows.length === 0 && empty) {
     return <>{empty}</>;
   }
@@ -29,16 +38,29 @@ export function Table<Row>({ columns, rows, rowKey, empty, minWidth = 640 }: Tab
       <table className="table" style={{ minWidth }}>
         <thead>
           <tr>
-            {columns.map((column) => (
-              <th
-                key={column.key}
-                scope="col"
-                className={column.align === 'right' ? 'table__cell--right' : undefined}
-                style={column.width ? { width: column.width } : undefined}
-              >
-                {column.header}
-              </th>
-            ))}
+            {columns.map((column) => {
+              const sorted = sort?.key === column.key ? sort.dir : undefined;
+              return (
+                <th
+                  key={column.key}
+                  scope="col"
+                  className={column.align === 'right' ? 'table__cell--right' : undefined}
+                  style={column.width ? { width: column.width } : undefined}
+                  aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : column.sortable ? 'none' : undefined}
+                >
+                  {column.sortable && onSort ? (
+                    <button type="button" className="table__sort" onClick={() => onSort(column.key)}>
+                      {column.header}
+                      <span className="table__sort-icon" aria-hidden="true">
+                        {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : '↕'}
+                      </span>
+                    </button>
+                  ) : (
+                    column.header
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>

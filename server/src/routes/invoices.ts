@@ -1,6 +1,8 @@
 import {
   calculateInvoice,
   calculateLine,
+  displayStatus,
+  toIsoDate,
   CURRENCIES,
   InvoiceMathError,
   isIsoDate,
@@ -27,18 +29,27 @@ export const invoicesRouter = Router();
 
 // ---------- Conversion ----------
 
-const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+export const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 /** "2026-12-10" -> stored as midnight UTC, so the calendar day never shifts with time zones. */
-const dayToDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+export const dayToDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
-export function toInvoiceDto(invoice: Invoice & { items: InvoiceItem[] }): InvoiceDto {
+/** Today's calendar day on this computer, for "overdue". */
+export const todayIso = () => toIsoDate(new Date());
+
+export type InvoiceWithItems = Invoice & { items: InvoiceItem[]; payments: { amount: number }[] };
+/** Load an invoice with everything toInvoiceDto needs. */
+export const invoiceInclude = { items: true, payments: { select: { amount: true } } } as const;
+
+export function toInvoiceDto(invoice: InvoiceWithItems): InvoiceDto {
+  const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
+  const dueDate = invoice.dueDate ? isoDay(invoice.dueDate) : null;
   return {
     id: invoice.id,
     companyId: invoice.companyId,
     number: invoice.number,
     status: invoice.status as InvoiceStatus,
     date: isoDay(invoice.date),
-    dueDate: invoice.dueDate ? isoDay(invoice.dueDate) : null,
+    dueDate,
     customerId: invoice.customerId,
     customerName: invoice.customerName,
     customerTaxId: invoice.customerTaxId,
@@ -75,6 +86,8 @@ export function toInvoiceDto(invoice: Invoice & { items: InvoiceItem[] }): Invoi
         discountValue: item.discountValue,
         lineTotal: item.lineTotal,
       })),
+    paid,
+    displayStatus: displayStatus({ status: invoice.status as InvoiceStatus, dueDate, total: invoice.total, paid }, todayIso()),
     createdAt: invoice.createdAt.toISOString(),
     updatedAt: invoice.updatedAt.toISOString(),
   };
@@ -261,7 +274,7 @@ invoicesRouter.post('/companies/:id/invoices', async (req, res) => {
       }
       return tx.invoice.create({
         data: { ...data, companyId, number, items: { create: items } },
-        include: { items: true },
+        include: invoiceInclude,
       });
     });
     res.status(201).json(toInvoiceDto(invoice));
@@ -274,27 +287,44 @@ invoicesRouter.post('/companies/:id/invoices', async (req, res) => {
 invoicesRouter.get('/invoices/:id', async (req, res) => {
   const invoice = await prisma.invoice.findFirst({
     where: { id: idParam(req.params.id), deletedAt: null },
-    include: { items: true },
+    include: invoiceInclude,
   });
   if (!invoice) throw notFound('ინვოისი');
   res.json(toInvoiceDto(invoice));
 });
 
 invoicesRouter.put('/invoices/:id', async (req, res) => {
-  const existing = await prisma.invoice.findFirst({ where: { id: idParam(req.params.id), deletedAt: null } });
+  const existing = await prisma.invoice.findFirst({
+    where: { id: idParam(req.params.id), deletedAt: null },
+    include: { payments: { select: { amount: true } } },
+  });
   if (!existing) throw notFound('ინვოისი');
   const body = parse(invoiceSchema, req.body);
   const { data, items } = await prepare(existing.companyId, body, existing);
   const number = body.number ?? existing.number;
   if (number !== existing.number) await ensureNumberFree(existing.companyId, number, existing.id);
 
+  // Payments decide part of the status: an edit must not lose them or contradict them.
+  const paid = existing.payments.reduce((sum, payment) => sum + payment.amount, 0);
+  if (paid > 0 && body.status === 'DRAFT') {
+    throw new HttpError(409, 'ინვოისს აქვს ჩანიშნული გადახდა, ამიტომ მონახაზად ვერ დაბრუნდება.');
+  }
+  if (paid > data.total) {
+    throw new HttpError(409, 'ჩანიშნული გადახდები ახალ ჯამს აღემატება. ჯერ გადახდა შეასწორე.');
+  }
+  let status: string = body.status;
+  if (existing.status === 'PAID' && body.status === 'SENT') {
+    // Saving a paid invoice keeps it paid, unless the new total is no longer covered by its payments.
+    status = paid > 0 && paid < data.total ? 'SENT' : 'PAID';
+  }
+
   try {
     const invoice = await prisma.$transaction(async (tx) => {
       await tx.invoiceItem.deleteMany({ where: { invoiceId: existing.id } });
       return tx.invoice.update({
         where: { id: existing.id },
-        data: { ...data, number, items: { create: items } },
-        include: { items: true },
+        data: { ...data, status, number, items: { create: items } },
+        include: invoiceInclude,
       });
     });
     res.json(toInvoiceDto(invoice));

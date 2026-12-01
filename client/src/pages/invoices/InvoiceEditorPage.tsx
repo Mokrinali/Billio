@@ -1,4 +1,6 @@
 import {
+  addDaysIso,
+  toIsoDate,
   type BankAccountDto,
   type CompanyDto,
   type CustomerDto,
@@ -8,7 +10,7 @@ import {
   type TermTemplateDto,
 } from '@billio/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, errorMessage } from '../../api.ts';
 import { Card } from '../../components/Card.tsx';
 import { EmptyState, Page } from '../../layout/Page.tsx';
@@ -28,20 +30,59 @@ export interface EditorData {
   nextNumber: string;
   invoice: InvoiceDto | null;
   draft: InvoiceDraft;
+  /** Number of the invoice this new one was duplicated from. */
+  copiedFrom?: string;
+}
+
+/** Whole days from one YYYY-MM-DD to another. */
+function daysBetween(from: string, to: string): number {
+  const utc = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/** A copy of an invoice for editing: new number (on save), today's date, the same payment period. */
+function duplicateDraft(source: InvoiceDto, activeCustomers: CustomerDto[]): InvoiceDraft {
+  const today = toIsoDate(new Date());
+  const draft = draftFromInvoice(source);
+  return {
+    ...draft,
+    number: null,
+    date: today,
+    dueDate: source.dueDate ? addDaysIso(today, daysBetween(source.date, source.dueDate)) : null,
+    // An archived customer cannot go on a new invoice; the user picks another one.
+    customerId: activeCustomers.some((c) => c.id === source.customerId) ? source.customerId : null,
+  };
 }
 
 /** /invoices/new and /invoices/:id/edit */
 export function InvoiceEditorPage() {
   const { id } = useParams();
+  const [search] = useSearchParams();
+  const from = !id && search.get('from') ? Number(search.get('from')) : null;
   const title = id ? 'ინვოისი' : 'ახალი ინვოისი';
   return (
     <RequireCompany title={title}>
-      {(activeCompanyId) => <EditorLoader key={`${activeCompanyId}-${id ?? 'new'}`} activeCompanyId={activeCompanyId} invoiceId={id ? Number(id) : null} />}
+      {(activeCompanyId) => (
+        <EditorLoader
+          key={`${activeCompanyId}-${id ?? 'new'}-${from ?? ''}`}
+          activeCompanyId={activeCompanyId}
+          invoiceId={id ? Number(id) : null}
+          duplicateOf={from}
+        />
+      )}
     </RequireCompany>
   );
 }
 
-function EditorLoader({ activeCompanyId, invoiceId }: { activeCompanyId: number; invoiceId: number | null }) {
+function EditorLoader({
+  activeCompanyId,
+  invoiceId,
+  duplicateOf,
+}: {
+  activeCompanyId: number;
+  invoiceId: number | null;
+  duplicateOf: number | null;
+}) {
   const [data, setData] = useState<EditorData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const location = useLocation();
@@ -58,8 +99,9 @@ function EditorLoader({ activeCompanyId, invoiceId }: { activeCompanyId: number;
     let cancelled = false;
     (async () => {
       const invoice = invoiceId ? await api.get<InvoiceDto>(`/invoices/${invoiceId}`) : null;
-      // An invoice is edited with the data of its own company, whichever company is active.
-      const companyId = invoice?.companyId ?? activeCompanyId;
+      const source = duplicateOf ? await api.get<InvoiceDto>(`/invoices/${duplicateOf}`) : null;
+      // An invoice is edited (or copied) with the data of its own company, whichever company is active.
+      const companyId = invoice?.companyId ?? source?.companyId ?? activeCompanyId;
       const [company, customers, products, accounts, paymentTerms, deliveryTerms, next] = await Promise.all([
         api.get<CompanyDto>(`/companies/${companyId}`),
         api.get<CustomerDto[]>(`/companies/${companyId}/customers`),
@@ -73,15 +115,30 @@ function EditorLoader({ activeCompanyId, invoiceId }: { activeCompanyId: number;
       if (invoice?.customerId && !customers.some((c) => c.id === invoice.customerId)) {
         customers.push(await api.get<CustomerDto>(`/customers/${invoice.customerId}`));
       }
-      const draft = invoice ? draftFromInvoice(invoice) : newDraft(company, accounts, paymentTerms);
+      const draft = invoice
+        ? draftFromInvoice(invoice)
+        : source
+          ? duplicateDraft(source, customers)
+          : newDraft(company, accounts, paymentTerms);
       if (!cancelled) {
-        setData({ company, customers, products, accounts, paymentTerms, deliveryTerms, nextNumber: next.number, invoice, draft });
+        setData({
+          company,
+          customers,
+          products,
+          accounts,
+          paymentTerms,
+          deliveryTerms,
+          nextNumber: next.number,
+          invoice,
+          draft,
+          copiedFrom: source?.number,
+        });
       }
     })().catch((e) => !cancelled && setError(errorMessage(e)));
     return () => {
       cancelled = true;
     };
-  }, [activeCompanyId, invoiceId]);
+  }, [activeCompanyId, invoiceId, duplicateOf]);
 
   if (error) {
     return (
@@ -106,6 +163,7 @@ function EditorLoader({ activeCompanyId, invoiceId }: { activeCompanyId: number;
       savedMessage={saved}
       followUp={followUp}
       onFollowUpDone={onFollowUpDone}
+      onInvoiceChanged={(updated) => setData((current) => (current ? { ...current, invoice: updated } : current))}
       onSaved={(invoice: InvoiceDto, status: InvoiceInput['status'], action?: FollowUpAction) => {
         const message = status === 'DRAFT' ? `მონახაზი შენახულია: № ${invoice.number}` : `ინვოისი შენახულია: № ${invoice.number}`;
         navigate(`/invoices/${invoice.id}/edit`, {

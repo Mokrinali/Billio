@@ -1,12 +1,12 @@
 // Developer-only page that shows every shared component. Reachable at /dev/components in dev mode.
-import { formatDate, formatMoney } from '@billio/shared';
+import { formatDate, formatMoney, type DisplayStatus } from '@billio/shared';
 import { useState } from 'react';
 import { Button } from '../components/Button.tsx';
 import { Card } from '../components/Card.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { Field } from '../components/Field.tsx';
 import { Select } from '../components/Select.tsx';
-import { StatusBadge, type InvoiceStatus } from '../components/StatusBadge.tsx';
+import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Table, type TableColumn } from '../components/Table.tsx';
 import { Page } from '../layout/Page.tsx';
 
@@ -15,14 +15,14 @@ interface SampleRow {
   date: Date;
   customer: string;
   total: number;
-  status: InvoiceStatus;
+  status: DisplayStatus;
 }
 
 const SAMPLE_ROWS: SampleRow[] = [
-  { number: '131', date: new Date(2026, 11, 10), customer: 'შპს ნიმუში 1', total: 720000, status: 'sent' },
-  { number: '130', date: new Date(2026, 11, 5), customer: 'შპს ნიმუში 2', total: 345000, status: 'paid' },
-  { number: '129', date: new Date(2026, 10, 18), customer: 'შპს ნიმუში 3', total: 200000, status: 'overdue' },
-  { number: '128', date: new Date(2026, 10, 14), customer: 'შპს ნიმუში 4', total: 118000, status: 'draft' },
+  { number: '131', date: new Date(2026, 11, 10), customer: 'შპს ნიმუში 1', total: 720000, status: 'SENT' },
+  { number: '130', date: new Date(2026, 11, 5), customer: 'შპს ნიმუში 2', total: 345000, status: 'PAID' },
+  { number: '129', date: new Date(2026, 10, 18), customer: 'შპს ნიმუში 3', total: 200000, status: 'OVERDUE' },
+  { number: '128', date: new Date(2026, 10, 14), customer: 'შპს ნიმუში 4', total: 118000, status: 'DRAFT' },
 ];
 
 const COLUMNS: TableColumn<SampleRow>[] = [
@@ -83,10 +83,10 @@ export function ComponentsPreviewPage() {
 
       <Card title="სტატუსის ნიშნული">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-          <StatusBadge status="draft" />
-          <StatusBadge status="sent" />
-          <StatusBadge status="paid" />
-          <StatusBadge status="overdue" />
+          <StatusBadge status="DRAFT" />
+          <StatusBadge status="SENT" />
+          <StatusBadge status="PAID" />
+          <StatusBadge status="OVERDUE" />
         </div>
       </Card>
 

@@ -3,6 +3,7 @@ import type { Currency } from './money.ts';
 import type { ImageKind, InvoiceTemplate, Language, TermKind, VatMode } from './constants.ts';
 import type { ProductInput } from './products.ts';
 import type { DiscountType } from './invoiceMath.ts';
+import type { DisplayStatus } from './invoiceStatus.ts';
 
 export interface CompanyListItem {
   id: number;
@@ -192,9 +193,56 @@ export interface InvoiceDto extends Omit<InvoiceInput, 'number' | 'items' | 'sta
   vatTotal: number;
   total: number;
   items: InvoiceItemDto[];
+  /** Sum of recorded payments */
+  paid: number;
+  /** Status as shown, including "overdue" (computed for today). */
+  displayStatus: DisplayStatus;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface InvoiceListItem {
+  id: number;
+  number: string;
+  date: string;
+  dueDate: string | null;
+  customerId: number | null;
+  customerName: string;
+  currency: Currency;
+  total: number;
+  paid: number;
+  remaining: number;
+  status: InvoiceStatus;
+  displayStatus: DisplayStatus;
+}
+
+/** Amounts per currency are kept apart: lari and dollars are never added together. */
+export interface SummaryBucket {
+  count: number;
+  totals: Partial<Record<Currency, number>>;
+}
+
+export interface InvoiceSummary {
+  issuedThisMonth: SummaryBucket;
+  outstanding: SummaryBucket;
+  overdue: SummaryBucket;
+}
+
+export interface PaymentDto {
+  id: number;
+  invoiceId: number;
+  date: string;
+  amount: number;
+  note: string;
+}
+
+export interface PaymentInput {
+  date: string;
+  amount: number;
+  note?: string;
+}
+
+export type InvoiceSortKey = 'number' | 'date' | 'customer' | 'total' | 'status';
 
 export interface TermTemplateInput {
   kind: TermKind;

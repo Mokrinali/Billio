@@ -7,4 +7,5 @@ export * from './taxId.ts';
 export * from './products.ts';
 export * from './invoiceMath.ts';
 export * from './amountInWords.ts';
+export * from './invoiceStatus.ts';
 export * from './api.ts';

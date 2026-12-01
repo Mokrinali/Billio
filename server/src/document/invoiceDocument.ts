@@ -6,7 +6,7 @@ import { prisma } from '../db.ts';
 import { notFound } from '../http.ts';
 import { isStoredImagePath } from '../images.ts';
 import { uploadsDir } from '../paths.ts';
-import { toInvoiceDto } from '../routes/invoices.ts';
+import { invoiceInclude, toInvoiceDto } from '../routes/invoices.ts';
 import { embeddedFontCss } from './fonts.ts';
 import { renderInvoiceHtml } from './invoiceHtml.ts';
 
@@ -33,7 +33,7 @@ export function qrText(invoice: InvoiceDto, recipient: string): string {
 }
 
 export async function loadInvoiceDocument(invoiceId: number, mode: 'pdf' | 'screen') {
-  const invoice = await prisma.invoice.findFirst({ where: { id: invoiceId, deletedAt: null }, include: { items: true } });
+  const invoice = await prisma.invoice.findFirst({ where: { id: invoiceId, deletedAt: null }, include: invoiceInclude });
   if (!invoice) throw notFound('ინვოისი');
   const company = await prisma.company.findUniqueOrThrow({ where: { id: invoice.companyId } });
   const dto = toInvoiceDto(invoice);

@@ -1,10 +1,13 @@
-import type { CustomerDto } from '@billio/shared';
+import { formatMoney, isoToDisplay, type CustomerDto, type InvoiceListItem } from '@billio/shared';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { StatusBadge } from '../../components/StatusBadge.tsx';
+import { Table, type TableColumn } from '../../components/Table.tsx';
+import '../invoices/invoices.css';
 import { EmptyState, Page } from '../../layout/Page.tsx';
 import { CustomerFormDialog } from './CustomerFormDialog.tsx';
 import './customers.css';
@@ -118,12 +121,7 @@ export function CustomerPage() {
         </dl>
       </Card>
 
-      <Card title="ინვოისები">
-        <EmptyState
-          title={customer.invoiceCount === 0 ? 'ამ მყიდველს ინვოისები ჯერ არ აქვს' : `ინვოისები: ${customer.invoiceCount}`}
-          text="მყიდველის ინვოისების სია აქ გამოჩნდება."
-        />
-      </Card>
+      <CustomerInvoices companyId={customer.companyId} customerId={customer.id} />
 
       {!canDelete && (
         <p className="muted">
@@ -170,6 +168,56 @@ export function CustomerPage() {
         }}
       />
     </Page>
+  );
+}
+
+function CustomerInvoices({ companyId, customerId }: { companyId: number; customerId: number }) {
+  const [invoices, setInvoices] = useState<InvoiceListItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get<InvoiceListItem[]>(`/companies/${companyId}/invoices?customerId=${customerId}`)
+      .then(setInvoices)
+      .catch((e) => setError(errorMessage(e)));
+  }, [companyId, customerId]);
+
+  const columns: TableColumn<InvoiceListItem>[] = [
+    {
+      key: 'number',
+      header: '№',
+      width: '150px',
+      render: (invoice) => (
+        <Link to={`/invoices/${invoice.id}/edit`} className="invoice-number">
+          {invoice.number}
+        </Link>
+      ),
+    },
+    { key: 'date', header: 'თარიღი', width: '110px', render: (invoice) => isoToDisplay(invoice.date) },
+    { key: 'total', header: 'თანხა', align: 'right', render: (invoice) => <b>{formatMoney(invoice.total, invoice.currency)}</b> },
+    {
+      key: 'remaining',
+      header: 'დარჩენილი',
+      align: 'right',
+      render: (invoice) => (invoice.remaining > 0 ? formatMoney(invoice.remaining, invoice.currency) : <span className="muted">—</span>),
+    },
+    { key: 'status', header: 'სტატუსი', width: '170px', render: (invoice) => <StatusBadge status={invoice.displayStatus} /> },
+  ];
+
+  return (
+    <Card title="ინვოისები" padded={false}>
+      {error && <p className="field__message field__message--error list-error">{error}</p>}
+      {invoices === null && !error && <p className="muted list-loading">იტვირთება…</p>}
+      {invoices && (
+        <Table
+          columns={columns}
+          rows={invoices}
+          rowKey={(invoice) => invoice.id}
+          minWidth={560}
+          empty={<EmptyState title="ამ მყიდველს ინვოისები ჯერ არ აქვს" />}
+        />
+      )}
+    </Card>
   );
 }
 

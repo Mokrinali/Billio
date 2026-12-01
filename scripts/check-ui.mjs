@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { billioEnv, binEntry, root } from './env.mjs';
 
+/** "2026-12-10" -> "10.12.2026" */
+const isoToDisplay = (iso) => iso.split('-').reverse().join('.');
+
 const API_PORT = 3101;
 const CLIENT_PORT = 5174;
 const BASE = `http://127.0.0.1:${CLIENT_PORT}`;
@@ -400,7 +403,8 @@ try {
   // Customer page and delete (no invoices)
   await page.getByRole('link', { name: 'შპს ორეული 2' }).click();
   await page.getByRole('heading', { level: 1, name: 'შპს ორეული 2' }).waitFor();
-  check(await page.getByText('ამ მყიდველს ინვოისები ჯერ არ აქვს').isVisible(), 'customer page: details and empty invoice list');
+  await page.getByText('ამ მყიდველს ინვოისები ჯერ არ აქვს').waitFor();
+  check(true, 'customer page: details and empty invoice list');
   await page.locator('.page-header__actions').getByRole('button', { name: 'წაშლა' }).click();
   await dialog.getByRole('button', { name: 'წაშლა' }).click();
   await page.waitForURL('**/customers');
@@ -707,8 +711,16 @@ try {
   await page.getByText(/PDF ჩამოიტვირთა/).waitFor();
 
   // Unsaved changes are saved before the PDF is made.
+  // The invoice is already issued, so saving the change asks for confirmation first.
+  check(await page.locator('p.notice', { hasText: 'ეს ინვოისი უკვე გამოწერილია' }).isVisible(), 'edit: an issued invoice shows a warning');
   await page.getByLabel('2. რაოდენობა').fill('9');
-  const [pdfAfterEdit] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  await page.getByRole('button', { name: 'PDF', exact: true }).click();
+  await page.locator('dialog[open]').getByRole('heading', { name: 'შევინახო ცვლილებები?' }).waitFor();
+  check(true, 'edit: saving an issued invoice asks for confirmation');
+  const [pdfAfterEdit] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('dialog[open]').getByRole('button', { name: 'შენახვა' }).click(),
+  ]);
   await pdfAfterEdit.path();
   await page.reload();
   await page.locator('[data-total="total"]').waitFor();
@@ -849,6 +861,160 @@ try {
   }
   await renderer.close();
   await api('PATCH', `/companies/${companyId}`, { invoiceTemplate: 'classic', autoInsertSignature: false });
+
+  // ---------- Block 7: archive, statuses, payments ----------
+  const isoDay = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const late = await api('POST', `/companies/${companyId}/invoices`, {
+    status: 'SENT',
+    number: 'LATE-1',
+    date: isoDay(-10),
+    dueDate: isoDay(-1),
+    customerId: toyota.id,
+    bankAccountId: null,
+    currency: 'GEL',
+    vatMode: 'NONE',
+    language: 'KA',
+    discountType: null,
+    discountValue: 0,
+    paymentTerms: '',
+    deliveryTerms: '',
+    note: '',
+    items: [{ productId: null, name: 'მომსახურება', unit: '', quantity: 1000, unitPrice: 120000, discountType: null, discountValue: 0 }],
+  });
+
+  await page.goto(BASE + '/invoices');
+  const archiveRows = () => page.locator('.card table.table tbody tr');
+  const rowOf = (number) => archiveRows().filter({ has: page.getByRole('link', { name: number, exact: true }) });
+  await rowOf('LATE-1').waitFor();
+  check((await rowOf('LATE-1').locator('.status-badge').textContent()) === 'ვადაგადაცილებული', 'archive: an invoice due yesterday shows as overdue');
+  check((await page.locator('.summary-card--overdue .summary-card__amount').first().textContent()).includes('1,200.00 ₾'), 'archive: overdue card shows 1,200.00 ₾');
+  check((await page.locator('.summary-card').count()) === 3, 'archive: three summary cards');
+
+  // Partial payment, then the rest
+  await page.getByRole('button', { name: 'LATE-1: მოქმედებები' }).click();
+  await page.getByRole('menu').waitFor();
+  await page.screenshot({ path: path.join(shots, 'desktop-actions-menu.png') });
+  await page.getByRole('menuitem', { name: 'გადახდის ჩანიშვნა' }).click();
+  await dialog.getByRole('heading', { name: 'გადახდები: № LATE-1' }).waitFor();
+  check((await dialog.getByLabel('თანხა', { exact: true }).inputValue()) === '1,200.00', 'payment: the amount left is filled in');
+  await dialog.getByLabel('თანხა', { exact: true }).fill('500');
+  await dialog.getByRole('button', { name: 'გადახდის ჩანიშვნა' }).click();
+  await dialog.locator('[data-remaining]').filter({ hasText: '700.00 ₾' }).waitFor();
+  check(await dialog.locator('.payment-list__item').count() === 1, 'payment: partial payment recorded, 700.00 left');
+  await dialog.getByLabel('თანხა', { exact: true }).fill('800');
+  await dialog.getByRole('button', { name: 'გადახდის ჩანიშვნა' }).click();
+  await dialog.getByText('თანხა აღემატება დარჩენილს').waitFor();
+  check(true, 'payment: paying more than is left is refused');
+  await dialog.getByLabel('თანხა', { exact: true }).fill('700');
+  await dialog.getByRole('button', { name: 'გადახდის ჩანიშვნა' }).click();
+  await dialog.getByText('ინვოისი სრულად არის გადახდილი.').waitFor();
+  await dialog.getByRole('button', { name: 'დახურვა' }).click();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.card table.table tbody tr')].some((r) => r.textContent.includes('LATE-1') && r.textContent.includes('გადახდილი')),
+  );
+  check(true, 'archive: after the payments the invoice is paid');
+
+  // Search, status filter, date range, sorting
+  const archiveSearch = page.getByPlaceholder('ძებნა: ნომერი, მყიდველი, თარიღი');
+  await archiveSearch.fill('LATE');
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 1');
+  check(true, 'archive: search by number');
+  await archiveSearch.fill('ახალი მყიდველი');
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 1');
+  check(true, 'archive: search by customer');
+  await archiveSearch.fill('');
+  await page.getByRole('button', { name: 'მონახაზი', exact: true }).click();
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.card table.table tbody tr .status-badge')].every((b) => b.textContent === 'მონახაზი'),
+  );
+  check(await page.getByRole('link', { name: 'ხელით-1', exact: true }).isVisible(), 'archive: status filter shows drafts only');
+  await page.getByRole('button', { name: 'ყველა', exact: true }).click();
+  await page.getByLabel('თარიღიდან').fill('01.01.2020');
+  await page.getByLabel('თარიღამდე').fill(isoToDisplay(isoDay(-2)));
+  await page.getByLabel('თარიღამდე').blur();
+  await page.waitForFunction(() => document.querySelector('.list-footer')?.textContent === 'სულ: 1');
+  check(await page.getByRole('link', { name: 'LATE-1', exact: true }).isVisible(), 'archive: date range filter');
+  await page.getByLabel('თარიღიდან').fill('');
+  await page.getByLabel('თარიღიდან').blur();
+  await page.getByLabel('თარიღამდე').fill('');
+  await page.getByLabel('თარიღამდე').blur();
+  await page.getByRole('button', { name: /^თანხა/ }).click();
+  await page.waitForFunction(() => document.querySelector('th[aria-sort="descending"]')?.textContent?.startsWith('თანხა'));
+  // The header changes at once; the re-sorted list arrives from the server a moment later.
+  const sortedDesc = await page
+    .waitForFunction(
+      () => {
+        const values = [...document.querySelectorAll('.card table.table tbody tr .amount-cell b')].map((b) => Number(b.textContent.replace(/[^\d.]/g, '')));
+        return values.length > 1 && values.every((value, i) => i === 0 || values[i - 1] >= value);
+      },
+      null,
+      { timeout: 5000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const amountsDesc = await page.locator('.card table.table tbody tr .amount-cell b').allTextContents();
+  check(sortedDesc, `archive: sorted by amount, largest first (${amountsDesc.slice(0, 3).join(', ')}…)`);
+  await page.screenshot({ path: path.join(shots, 'desktop-archive.png'), fullPage: true });
+
+  // Manual status change and delete from the menu
+  const countBefore = Number((await page.locator('.list-footer').textContent()).replace(/\D/g, ''));
+  await page.getByRole('button', { name: `INV-${year}-0133: მოქმედებები` }).click();
+  await page.getByRole('menuitem', { name: 'მონიშნე გადახდილად' }).click();
+  await page.getByText(`№ INV-${year}-0133: სტატუსი შეიცვალა`).waitFor();
+  const markedPaid = await rowOf(`INV-${year}-0133`)
+    .locator('.status-badge', { hasText: 'გადახდილი' })
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check(markedPaid, 'archive: marked paid by hand');
+  await page.getByRole('button', { name: 'ხელით-1: მოქმედებები' }).click();
+  await page.getByRole('menuitem', { name: 'წაშლა' }).click();
+  await dialog.getByRole('button', { name: 'წაშლა' }).click();
+  await page.getByText('ინვოისი № ხელით-1 წაიშალა').waitFor();
+  check(
+    Number((await page.locator('.list-footer').textContent()).replace(/\D/g, '')) === countBefore - 1 &&
+      (await page.getByRole('link', { name: 'ხელით-1', exact: true }).count()) === 0,
+    'archive: invoice deleted',
+  );
+
+  // Excel register
+  const [registerDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Excel' }).click()]);
+  check(/^Billio-invoices-\d{4}-\d{2}-\d{2}\.xlsx$/.test(registerDownload.suggestedFilename()), `archive: Excel register ${registerDownload.suggestedFilename()}`);
+
+  // Duplicate: a copy with a new number and today's date
+  await page.getByRole('button', { name: 'LATE-1: მოქმედებები' }).click();
+  await page.getByRole('menuitem', { name: 'დუბლირება' }).click();
+  await page.waitForURL(/\/invoices\/new\?from=\d+$/);
+  await page.getByText('ასლი ინვოისიდან № LATE-1').waitFor();
+  check(
+    (await page.getByLabel(/^თარიღი/).inputValue()) === todayText &&
+      (await page.getByLabel('1. დასახელება').inputValue()) === 'მომსახურება' &&
+      (await page.getByRole('combobox', { name: 'მყიდველი', exact: true }).inputValue()).includes('ტოიოტა'),
+    'duplicate: same lines and customer, today\'s date',
+  );
+  check((await page.getByLabel(/^გადახდის ვადა/).inputValue()) === isoToDisplay(isoDay(9)), 'duplicate: same payment period (9 days)');
+  await page.getByRole('button', { name: 'შენახვა', exact: true }).click();
+  await page.waitForURL(/\/invoices\/\d+\/edit$/);
+  await page.getByText(/ინვოისი შენახულია: № INV-\d{4}-\d{4}/).waitFor();
+  check(true, `duplicate: saved with a new number`);
+
+  // Status card and payments on the invoice page
+  await page.getByRole('button', { name: 'გადახდის ჩანიშვნა' }).click();
+  await dialog.getByRole('button', { name: 'გადახდის ჩანიშვნა' }).click();
+  await dialog.getByText('ინვოისი სრულად არის გადახდილი.').waitFor();
+  await dialog.getByRole('button', { name: 'დახურვა' }).click();
+  await page.locator('.status-card .status-badge', { hasText: 'გადახდილი' }).waitFor();
+  check(true, 'invoice page: payment recorded from the status card');
+
+  // Customer page lists the customer's invoices
+  await page.goto(BASE + '/customers');
+  await page.getByRole('link', { name: 'შპს ტოიოტა ცენტრი თეგეტა' }).click();
+  await page.locator('.card', { hasText: 'ინვოისები' }).getByRole('link', { name: 'LATE-1' }).waitFor();
+  check(true, 'customer page: shows the customer\'s invoices');
 
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 

@@ -180,29 +180,6 @@
   text-align: right;
 }
 
-.icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-height);
-  height: var(--control-height);
-  flex: 0 0 auto;
-  border: 1px solid var(--color-border-control);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
-.icon-button:hover:not(:disabled) {
-  background: var(--color-bg);
-}
-
-.icon-button:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
 .discount-input {
   display: flex;
   gap: 4px;
@@ -418,6 +395,158 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--control-height);
+}
+
+/* Archive */
+.summary-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.summary-card {
+  padding: 18px 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.summary-card__title {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.summary-card__amount {
+  font-size: var(--font-size-stat);
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-card__count {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.summary-card--overdue .summary-card__amount {
+  color: var(--status-overdue-text);
+}
+
+.invoice-toolbar {
+  align-items: flex-end;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chip {
+  min-height: var(--control-height);
+  padding: 0 14px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--color-bg);
+}
+
+.chip--active,
+.chip--active:hover {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-text-on-primary);
+}
+
+.date-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.date-range .field {
+  width: 150px;
+}
+
+.invoice-number {
+  font-weight: 600;
+}
+
+.amount-cell,
+.status-cell {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.amount-cell {
+  align-items: flex-end;
+}
+
+.amount-cell__left,
+.status-cell .muted {
+  font-size: var(--font-size-xs);
+  color: var(--status-overdue-text);
+  white-space: nowrap;
+}
+
+.status-cell .muted {
+  color: var(--color-text-muted);
+}
+
+/* Payments */
+.payment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+}
+
+.payment-summary > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.payment-summary .muted {
+  font-size: var(--font-size-xs);
+}
+
+.payment-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border-row);
+}
+
+.payment-list__item {
+  display: grid;
+  grid-template-columns: 110px 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border-row);
+}
+
+.status-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.status-card__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1100px) {

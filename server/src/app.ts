@@ -6,6 +6,7 @@ import { companiesRouter } from './routes/companies.ts';
 import { customersRouter } from './routes/customers.ts';
 import { documentsRouter } from './routes/documents.ts';
 import { filesRouter } from './routes/files.ts';
+import { invoiceArchiveRouter } from './routes/invoiceArchive.ts';
 import { invoicesRouter } from './routes/invoices.ts';
 import { productsRouter } from './routes/products.ts';
 import { termTemplatesRouter } from './routes/termTemplates.ts';
@@ -28,6 +29,7 @@ export function createApp() {
   app.use('/api', productsRouter);
   app.use('/api', termTemplatesRouter);
   app.use('/api', invoicesRouter);
+  app.use('/api', invoiceArchiveRouter);
   app.use('/api', documentsRouter);
   app.use('/api', filesRouter);
 

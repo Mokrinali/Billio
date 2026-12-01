@@ -1,9 +1,22 @@
-import { CURRENCIES, LANGUAGES, VAT_MODES, formatIban, type CustomerDto, type InvoiceDto, type InvoiceInput } from '@billio/shared';
+import {
+  CURRENCIES,
+  DISPLAY_STATUS_LABEL,
+  LANGUAGES,
+  VAT_MODES,
+  formatIban,
+  formatMoney,
+  type CustomerDto,
+  type InvoiceDto,
+  type InvoiceInput,
+} from '@billio/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { Combobox } from '../../components/Combobox.tsx';
+import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
+import { StatusBadge } from '../../components/StatusBadge.tsx';
+import { PaymentsDialog } from './PaymentsDialog.tsx';
 import { DateField } from '../../components/DateField.tsx';
 import { Field } from '../../components/Field.tsx';
 import { Select } from '../../components/Select.tsx';
@@ -38,9 +51,11 @@ interface InvoiceFormProps {
   followUp?: { action: FollowUpAction; token: number };
   onFollowUpDone: () => void;
   onSaved: (invoice: InvoiceDto, status: InvoiceInput['status'], followUp?: FollowUpAction) => void;
+  /** Status or payments changed outside the form (the form's text stays as typed). */
+  onInvoiceChanged: (invoice: InvoiceDto) => void;
 }
 
-export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSaved }: InvoiceFormProps) {
+export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSaved, onInvoiceChanged }: InvoiceFormProps) {
   const { company, products, accounts, paymentTerms, deliveryTerms, invoice } = data;
   const [draft, setDraft] = useState<InvoiceDraft>(data.draft);
   const [customers, setCustomers] = useState<CustomerDto[]>(data.customers);
@@ -50,9 +65,18 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverLineErrors, setServerLineErrors] = useState<Record<number, LineErrors>>({});
   const [banner, setBanner] = useState<{ kind: 'error' | 'success'; text: string } | null>(
-    savedMessage ? { kind: 'success', text: savedMessage } : null,
+    savedMessage
+      ? { kind: 'success', text: savedMessage }
+      : data.copiedFrom
+        ? { kind: 'success', text: `ასლი ინვოისიდან № ${data.copiedFrom}. ნომერი და თარიღი ახალია; შეამოწმე და შეინახე.` }
+        : null,
   );
   const [saving, setSaving] = useState<InvoiceInput['status'] | null>(null);
+  const [paymentsOpen, setPaymentsOpen] = useState(false);
+  // Changing an invoice the customer may already have needs one confirmation per visit.
+  const [pendingSave, setPendingSave] = useState<{ status: InvoiceInput['status']; followUp?: FollowUpAction } | null>(null);
+  const [editConfirmed, setEditConfirmed] = useState(false);
+  const issued = invoice !== null && invoice.status !== 'DRAFT';
   const [documentBusy, setDocumentBusy] = useState<FollowUpAction | null>(null);
   const busy = saving !== null || documentBusy !== null;
 
@@ -97,7 +121,11 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
   const shownNumber = draft.number ?? (invoice ? invoice.number : data.nextNumber);
 
   /** Saves; `followUp` (PDF or print) runs once the saved invoice is on screen. */
-  const save = async (status: InvoiceInput['status'], followUp?: FollowUpAction) => {
+  const save = async (status: InvoiceInput['status'], followUp?: FollowUpAction, confirmed = false) => {
+    if (issued && dirty && !editConfirmed && !confirmed) {
+      setPendingSave({ status, followUp });
+      return;
+    }
     setBanner(null);
     setServerLineErrors({});
     const localErrors: FieldErrors = {};
@@ -204,6 +232,12 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
       {banner && (
         <p className={banner.kind === 'error' ? 'banner banner--error' : 'banner banner--success'} role={banner.kind === 'error' ? 'alert' : 'status'}>
           {banner.text}
+        </p>
+      )}
+      {issued && (
+        <p className="notice">
+          ეს ინვოისი უკვე გამოწერილია ({DISPLAY_STATUS_LABEL[invoice.displayStatus].toLowerCase()}). ცვლილება შეცვლის დოკუმენტს,
+          რომელიც მყიდველს შეიძლება უკვე ჰქონდეს.
         </p>
       )}
 
@@ -363,6 +397,24 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
         </div>
 
         <aside className="editor__side" aria-label="ჯამი და გადახედვა">
+          {invoice && invoice.status !== 'DRAFT' && (
+            <Card title="სტატუსი">
+              <div className="status-card">
+                <StatusBadge status={invoice.displayStatus} />
+                <div className="status-card__row">
+                  <span className="muted">გადახდილი</span>
+                  <b>{formatMoney(invoice.paid, invoice.currency)}</b>
+                </div>
+                <div className="status-card__row">
+                  <span className="muted">დარჩენილი</span>
+                  <b>{formatMoney(Math.max(0, invoice.displayStatus === 'PAID' ? 0 : invoice.total - invoice.paid), invoice.currency)}</b>
+                </div>
+                <Button variant="secondary" onClick={() => setPaymentsOpen(true)}>
+                  {invoice.displayStatus === 'PAID' ? 'გადახდები' : 'გადახდის ჩანიშვნა'}
+                </Button>
+              </div>
+            </Card>
+          )}
           <TotalsCard
             totals={evaluation.totals}
             currency={draft.currency}
@@ -394,6 +446,20 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
           set({ customerId: created.id });
           setCustomerDialog(false);
         }}
+      />
+      <PaymentsDialog invoiceId={paymentsOpen && invoice ? invoice.id : null} onClose={() => setPaymentsOpen(false)} onChanged={onInvoiceChanged} />
+      <ConfirmDialog
+        open={pendingSave !== null}
+        title="შევინახო ცვლილებები?"
+        message="ეს ინვოისი უკვე გამოწერილია. მყიდველს შეიძლება ძველი ვერსია ჰქონდეს; შეცვლის შემდეგ ახალი PDF გაუგზავნე."
+        confirmLabel="შენახვა"
+        onConfirm={() => {
+          const pending = pendingSave;
+          setPendingSave(null);
+          setEditConfirmed(true);
+          if (pending) void save(pending.status, pending.followUp, true);
+        }}
+        onCancel={() => setPendingSave(null)}
       />
     </Page>
   );

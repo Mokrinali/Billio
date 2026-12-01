@@ -1,12 +1,5 @@
-export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue';
+import { DISPLAY_STATUS_LABEL, type DisplayStatus } from '@billio/shared';
 
-const STATUS_LABEL: Record<InvoiceStatus, string> = {
-  draft: 'მონახაზი',
-  sent: 'გაგზავნილი',
-  paid: 'გადახდილი',
-  overdue: 'ვადაგადაცილებული',
-};
-
-export function StatusBadge({ status }: { status: InvoiceStatus }) {
-  return <span className={`status-badge status-badge--${status}`}>{STATUS_LABEL[status]}</span>;
+export function StatusBadge({ status }: { status: DisplayStatus }) {
+  return <span className={`status-badge status-badge--${status.toLowerCase()}`}>{DISPLAY_STATUS_LABEL[status]}</span>;
 }

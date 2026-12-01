@@ -3,7 +3,7 @@ import { AppLayout } from './layout/AppLayout.tsx';
 import { ComponentsPreviewPage } from './pages/ComponentsPreviewPage.tsx';
 import { CustomerPage } from './pages/customers/CustomerPage.tsx';
 import { CustomersPage } from './pages/customers/CustomersPage.tsx';
-import { InvoicesPage } from './pages/InvoicesPage.tsx';
+import { InvoicesPage } from './pages/invoices/InvoicesPage.tsx';
 import { InvoiceEditorPage } from './pages/invoices/InvoiceEditorPage.tsx';
 import { ProductsPage } from './pages/products/ProductsPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
