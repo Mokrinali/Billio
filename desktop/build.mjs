@@ -85,7 +85,8 @@ copyDir(prismaClientDir, path.join(stage, 'node_modules', '@prisma', 'client'));
 copyDir(generatedDir, path.join(stage, 'node_modules', '.prisma', 'client'));
 // Only the engine for this computer is needed; others would only make the installer bigger.
 for (const name of fs.readdirSync(path.join(stage, 'node_modules', '.prisma', 'client'))) {
-  if (/^query_engine-/.test(name) && !/windows/.test(name)) fs.rmSync(path.join(stage, 'node_modules', '.prisma', 'client', name), { force: true });
+  const unneeded = (/^query_engine-/.test(name) && !/windows/.test(name)) || /\.tmp\d*$/.test(name); // other systems' engines, leftovers of prisma generate
+  if (unneeded) fs.rmSync(path.join(stage, 'node_modules', '.prisma', 'client', name), { force: true });
 }
 
 fs.writeFileSync(
@@ -113,7 +114,10 @@ await builder.build({
     electronVersion,
     electronDist: path.join(path.dirname(require.resolve('electron/package.json')), 'dist'),
     directories: { app: stage, output: path.join(desktopDir, 'dist'), buildResources: desktopDir },
-    files: ['**/*'],
+    // node_modules is left out of "files" by electron-builder's own rules, so the Prisma client goes
+    // in as an extra resource, into the same place (resources/app/node_modules).
+    files: ['**/*', '!node_modules/**'],
+    extraResources: [{ from: path.join(stage, 'node_modules'), to: 'app/node_modules', filter: ['**/*', '**/.prisma/**', '.prisma/**'] }],
     asar: false,
     // The stage already holds the only package the app needs at run time (the Prisma client).
     // Returning false tells electron-builder not to collect or install packages itself, which would

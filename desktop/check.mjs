@@ -4,6 +4,7 @@
 // (with the Georgian font), and the data lands in the given folder, not in the user's.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -30,8 +31,15 @@ const executablePath = path.join(path.dirname(require.resolve('electron/package.
 const DEBUG_PORT = 9333;
 // --packaged checks the built app (desktop/dist/win-unpacked/Billio.exe) instead of the stage.
 const packaged = process.argv.includes('--packaged');
+// Copied out of the project first: run from inside it, Node would find missing packages in the
+// project's own node_modules higher up, and a broken installer would pass.
+const packagedCopy = path.join(os.tmpdir(), 'billio-packaged-check');
+if (packaged) {
+  fs.rmSync(packagedCopy, { recursive: true, force: true });
+  fs.cpSync(path.join(root, 'desktop', 'dist', 'win-unpacked'), packagedCopy, { recursive: true });
+}
 const electronProcess = spawn(
-  packaged ? path.join(root, 'desktop', 'dist', 'win-unpacked', 'Billio.exe') : executablePath,
+  packaged ? path.join(packagedCopy, 'Billio.exe') : executablePath,
   packaged ? [`--remote-debugging-port=${DEBUG_PORT}`] : [`--remote-debugging-port=${DEBUG_PORT}`, path.join(root, 'desktop', 'stage')],
   {
   env: { ...process.env, BILLIO_USER_DATA: userData, BILLIO_PORT: '3720' },
