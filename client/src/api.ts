@@ -13,6 +13,8 @@ export class ApiError extends Error {
   }
 }
 
+const UNREACHABLE = 'სერვერთან კავშირი ვერ დამყარდა. შეამოწმე, რომ პროგრამა გაშვებულია.';
+
 async function request<T>(method: string, url: string, body?: BodyInit, contentType?: string): Promise<T> {
   let response: Response;
   try {
@@ -22,7 +24,7 @@ async function request<T>(method: string, url: string, body?: BodyInit, contentT
       headers: contentType ? { 'Content-Type': contentType } : undefined,
     });
   } catch {
-    throw new ApiError('სერვერთან კავშირი ვერ დამყარდა. შეამოწმე, რომ პროგრამა გაშვებულია.', 0);
+    throw new ApiError(UNREACHABLE, 0);
   }
 
   if (response.status === 204) return undefined as T;
@@ -34,6 +36,8 @@ async function request<T>(method: string, url: string, body?: BodyInit, contentT
     // Non-JSON answer (e.g. the server is down behind the dev proxy).
   }
   if (!response.ok) {
+    // The dev proxy answers 500/502/504 with no JSON when the Billio server is not running.
+    if (data === null && response.status >= 500) throw new ApiError(UNREACHABLE, 0);
     const error = data as Partial<ApiErrorBody> | null;
     throw new ApiError(
       error?.error ?? 'შეცდომა. სცადე თავიდან.',

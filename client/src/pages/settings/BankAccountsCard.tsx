@@ -188,6 +188,8 @@ function NewBankAccount({
     <form
       className="sub-card"
       aria-label="ახალი ანგარიში"
+      // The browser's own "fill in this field" bubble is not in Georgian; the server explains instead.
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         void save();

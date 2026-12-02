@@ -1,6 +1,8 @@
 import express from 'express';
 import { prisma } from './db.ts';
 import { errorHandler, HttpError, notFound } from './http.ts';
+import { trackRequests } from './inflight.ts';
+import { localOnly } from './localOnly.ts';
 import { isRestoring } from './services/backup.ts';
 import { bankAccountsRouter } from './routes/bankAccounts.ts';
 import { companiesRouter } from './routes/companies.ts';
@@ -21,12 +23,16 @@ import { settingsRouter } from './routes/settings.ts';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json());
+  app.use(localOnly);
+  // Large enough for an Excel import of 5000 rows or an invoice with 500 long lines.
+  app.use(express.json({ limit: '10mb' }));
 
   // While a backup is being restored the database is closed: ask to try again shortly.
   app.use('/api', (_req, _res, next) => {
     next(isRestoring() ? new HttpError(503, 'მიმდინარეობს აღდგენა ასლიდან. სცადე რამდენიმე წამში.') : undefined);
   });
+  // After the gate: a restore waits for the requests counted here (see inflight.ts).
+  app.use('/api', trackRequests);
 
   app.get('/api/health', async (_req, res) => {
     await prisma.$queryRaw`SELECT 1`;

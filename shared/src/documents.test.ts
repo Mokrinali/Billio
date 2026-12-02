@@ -26,3 +26,14 @@ describe('fillActTemplate', () => {
     );
   });
 });
+
+describe('placeholders are filled literally, in one pass', () => {
+  it('keeps "$" in names and does not replace a placeholder that came from a value', () => {
+    const text = fillActTemplate('{გამყიდველი} / {მყიდველი} / {ინვოისი}', {
+      ...values,
+      seller: 'A $& B $$ C',
+      buyer: 'შპს {ინვოისი}',
+    });
+    expect(text).toBe(`A $& B $$ C / შპს {ინვოისი} / ${values.invoiceNumber}`);
+  });
+});

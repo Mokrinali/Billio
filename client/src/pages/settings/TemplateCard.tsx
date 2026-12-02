@@ -33,13 +33,25 @@ export function TemplateCard({ company, onPatch }: TemplateCardProps) {
     const ok = await templateSave.run(() => onPatch({ invoiceTemplate: template }));
     if (!ok) setSelected(previous);
   };
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // A colour picked but not yet saved; saved anyway if the user leaves the page within the delay.
+  const pendingColor = useRef<string | null>(null);
+  const latestPatch = useRef(onPatch);
+  latestPatch.current = onPatch;
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      if (pendingColor.current) latestPatch.current({ accentColor: pendingColor.current }).catch(() => {});
+    },
+    [],
+  );
 
   // The colour picker fires on every movement; save once it settles.
   const changeColor = (value: string) => {
     setColor(value);
     clearTimeout(timer.current);
+    pendingColor.current = value.toUpperCase() !== company.accentColor ? value : null;
     timer.current = setTimeout(() => {
+      pendingColor.current = null;
       if (value.toUpperCase() !== company.accentColor) void colorSave.run(() => onPatch({ accentColor: value }));
     }, 500);
   };

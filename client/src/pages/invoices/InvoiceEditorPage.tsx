@@ -77,7 +77,9 @@ export function InvoiceEditorPage({ kind = 'invoice' }: { kind?: DocumentKind })
     <RequireCompany title={id ? TITLES[kind].saved : TITLES[kind].new}>
       {(activeCompanyId) => (
         <EditorLoader
-          key={`${kind}-${activeCompanyId}-${id ?? 'new'}-${from ?? ''}`}
+          // A saved document belongs to its own company: switching the active company must not reload
+          // it (and drop unsaved edits). A new one is made for the active company, so it follows it.
+          key={id ? `${kind}-${id}` : `${kind}-${activeCompanyId}-new-${from ?? ''}`}
           kind={kind}
           activeCompanyId={activeCompanyId}
           documentId={id ? Number(id) : null}
@@ -110,6 +112,12 @@ function EditorLoader({
   const onFollowUpDone = useCallback(() => {
     navigate(location.pathname, { replace: true, state: { saved } });
   }, [navigate, location.pathname, saved]);
+
+  // The "saved" message is shown once: drop it from the history entry, so a reload or the Back
+  // button does not announce it again. (The form keeps showing it until the next action.)
+  useEffect(() => {
+    if (saved && !followUp && data) navigate(location.pathname, { replace: true, state: null });
+  }, [saved, followUp, data, navigate, location.pathname]);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,7 +168,8 @@ function EditorLoader({
     return () => {
       cancelled = true;
     };
-  }, [kind, activeCompanyId, documentId, duplicateOf]);
+    // The active company matters only for a new document (see the key in InvoiceEditorPage).
+  }, [kind, documentId ? null : activeCompanyId, documentId, duplicateOf]);
 
   if (error) {
     return (
@@ -206,6 +215,7 @@ function EditorLoader({
               : { ...current, quote: document as QuoteDto, draft: draftFromQuote(document as QuoteDto) };
           });
         }
+        return message;
       }}
     />
   );

@@ -21,10 +21,11 @@ interface TotalsCardProps {
   discountType: DiscountType;
   discount: string;
   discountError?: string;
+  totalError?: string;
   onDiscountChange: (changes: { discountType?: DiscountType; discount?: string }) => void;
 }
 
-export function TotalsCard({ totals, currency, vatMode, language, discountType, discount, discountError, onDiscountChange }: TotalsCardProps) {
+export function TotalsCard({ totals, currency, vatMode, language, discountType, discount, discountError, totalError, onDiscountChange }: TotalsCardProps) {
   const money = (minor: number) => formatMoney(minor, currency);
   const vatLabel = `დღგ ${formatPercent(DEFAULT_VAT_RATE_BP)}%`;
 
@@ -85,6 +86,11 @@ export function TotalsCard({ totals, currency, vatMode, language, discountType, 
           <span>სულ გადასახდელი</span>
           <span data-total="total">{money(totals.total)}</span>
         </div>
+        {totalError && (
+          <p className="field__message field__message--error" role="alert">
+            {totalError}
+          </p>
+        )}
         {vatMode === 'NONE' && <p className="totals__words">დღგ-ს გარეშე</p>}
         {language !== 'EN' && <p className="totals__words" data-words="ka">{amountInWordsKa(totals.total, currency)}</p>}
         {language !== 'KA' && <p className="totals__words" data-words="en">{amountInWordsEn(totals.total, currency)}</p>}

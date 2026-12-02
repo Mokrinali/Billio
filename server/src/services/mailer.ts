@@ -1,6 +1,7 @@
 // Sends email through the company's own mail server (SMTP).
 import { isEmail } from '@billio/shared';
 import type { Company } from '@prisma/client';
+import nodemailer from 'nodemailer';
 import { HttpError } from '../http.ts';
 import { decryptSecret } from './secret.ts';
 
@@ -57,44 +58,19 @@ export function smtpSettings(company: Company): SmtpSettings {
   };
 }
 
-// TEMPORARY (block 9 parked): nodemailer could not be installed yet (npm registry unreachable).
-// It is loaded only when a mail is sent, so the rest of the app runs without it.
-// Once installed: add it to server/package.json and go back to a plain `import nodemailer from 'nodemailer'`.
-interface MailTransport {
-  sendMail(message: object): Promise<unknown>;
-  close(): void;
-}
-interface Nodemailer {
-  createTransport(options: object): MailTransport;
-}
-const NODEMAILER = 'nodemailer';
-
-export async function mailerAvailable(): Promise<boolean> {
-  try {
-    await import(NODEMAILER);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function loadNodemailer(): Promise<Nodemailer> {
-  try {
-    return ((await import(NODEMAILER)) as { default: Nodemailer }).default;
-  } catch {
-    throw new MailError('მეილის გაგზავნის მოდული (nodemailer) ჯერ არ არის დაყენებული.');
-  }
-}
+const isLoopbackHost = (host: string) => ['127.0.0.1', 'localhost', '::1'].includes(host.trim().toLowerCase());
 
 /** Sends the mail or throws MailError with a message in Georgian. */
 export async function sendMail(company: Company, mail: OutgoingMail): Promise<void> {
   const settings = smtpSettings(company);
-  const nodemailer = await loadNodemailer();
   const transport = nodemailer.createTransport({
     host: settings.host,
     port: settings.port,
     // 465 is SSL from the first byte; other ports upgrade with STARTTLS when the server offers it.
     secure: settings.port === 465,
+    // Never send the password unencrypted: if the server offers no STARTTLS, refuse instead of
+    // falling back to plain text. A server on this computer (e.g. a test server) is exempt.
+    requireTLS: settings.port !== 465 && Boolean(settings.user) && !isLoopbackHost(settings.host),
     auth: settings.user ? { user: settings.user, pass: settings.password } : undefined,
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,

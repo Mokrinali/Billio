@@ -1,5 +1,6 @@
 import {
   DEFAULT_PAYMENT_TERMS,
+  effectiveNextNumber,
   previewNextNumber,
   type CompanyDto,
   type CompanyListItem,
@@ -47,13 +48,17 @@ export function toCompanyListItem(company: Pick<Company, 'id' | 'name'>): Compan
   return { id: company.id, name: company.name };
 }
 
-export function toNumberingDto(sequence: NumberSequence, today = new Date()): NumberingDto {
+/**
+ * `preview` is the number the next document will get; pass the real one (peekNumber) when known,
+ * since numbers typed by hand are skipped. `nextNumber` already reflects a due yearly reset.
+ */
+export function toNumberingDto(sequence: NumberSequence, preview?: string, today = new Date()): NumberingDto {
   return {
     prefix: sequence.prefix,
-    nextNumber: sequence.nextNumber,
+    nextNumber: effectiveNextNumber(sequence, today.getFullYear()),
     digits: sequence.digits,
     yearlyReset: sequence.yearlyReset,
-    preview: previewNextNumber(sequence, today),
+    preview: preview ?? previewNextNumber(sequence, today),
   };
 }
 

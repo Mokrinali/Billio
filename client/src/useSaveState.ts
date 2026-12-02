@@ -8,6 +8,7 @@ export interface SaveState {
   error: string | null;
   /** Runs a save and tracks its progress. Resolves to true when it succeeded. */
   run: (save: () => Promise<unknown>) => Promise<boolean>;
+  reset: () => void;
 }
 
 /** Tracks one field's save: "saving", then "saved" for a moment, or an error message. */
@@ -34,7 +35,13 @@ export function useSaveState(): SaveState {
     }
   }, []);
 
-  return { status, error, run };
+  /** Forget a failed attempt, e.g. when the user put the saved value back. */
+  const reset = useCallback(() => {
+    setStatus((current) => (current === 'error' ? 'idle' : current));
+    setError(null);
+  }, []);
+
+  return { status, error, run, reset };
 }
 
 /** The text shown under a field for its save state, or the field's normal hint. */

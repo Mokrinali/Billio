@@ -1,4 +1,8 @@
 import {
+  AMOUNT_TOO_LARGE,
+  AmountTooLargeError,
+  MAX_STORED_VALUE,
+  totalsTooLarge,
   calculateInvoice,
   calculateLine,
   displayStatus,
@@ -116,10 +120,10 @@ const itemSchema = z
     productId: z.number().int().positive().nullable(),
     name: z.string().trim().max(500, 'დასახელება ძალიან გრძელია'),
     unit: z.string().trim().max(PRODUCT_LIMITS.unitMaxLength, 'ერთეული ძალიან გრძელია'),
-    quantity: z.number().int('არასწორი რაოდენობა').min(0, 'არასწორი რაოდენობა').max(1_000_000_000_000, 'რაოდენობა ძალიან დიდია'),
-    unitPrice: z.number().int('არასწორი ფასი').min(0, 'ფასი არ შეიძლება იყოს უარყოფითი').max(PRODUCT_LIMITS.maxPrice, 'ფასი ძალიან დიდია'),
+    quantity: z.number().int('არასწორი რაოდენობა').min(0, 'არასწორი რაოდენობა').max(MAX_STORED_VALUE, 'რაოდენობა ძალიან დიდია'),
+    unitPrice: z.number().int('არასწორი ფასი').min(0, 'ფასი არ შეიძლება იყოს უარყოფითი').max(PRODUCT_LIMITS.maxPrice, 'ფასი ძალიან დიდია: მაქსიმუმ 21,474,836.47'),
     discountType,
-    discountValue: z.number().int().min(0, 'ფასდაკლება არ შეიძლება იყოს უარყოფითი'),
+    discountValue: z.number().int().min(0, 'ფასდაკლება არ შეიძლება იყოს უარყოფითი').max(MAX_STORED_VALUE, 'ფასდაკლება ძალიან დიდია'),
   })
   .strict();
 
@@ -135,7 +139,7 @@ export const invoiceSchema = z
     vatMode: z.enum(VAT_MODES, 'უცნობი დღგ-ს რეჟიმი'),
     language: z.enum(LANGUAGES, 'უცნობი ენა'),
     discountType,
-    discountValue: z.number().int().min(0, 'ფასდაკლება არ შეიძლება იყოს უარყოფითი'),
+    discountValue: z.number().int().min(0, 'ფასდაკლება არ შეიძლება იყოს უარყოფითი').max(MAX_STORED_VALUE, 'ფასდაკლება ძალიან დიდია'),
     paymentTerms: z.string().trim().max(2000, 'მაქსიმუმ 2000 სიმბოლო'),
     deliveryTerms: z.string().trim().max(2000, 'მაქსიმუმ 2000 სიმბოლო'),
     note: z.string().trim().max(2000, 'მაქსიმუმ 2000 სიმბოლო'),
@@ -146,7 +150,10 @@ export const invoiceSchema = z
 export type InvoiceBody = z.infer<typeof invoiceSchema>;
 
 /** Rules that only a finished (non-draft) invoice must meet, plus checks against the database. */
-export async function prepare(companyId: number, body: InvoiceBody, existing?: Pick<Invoice, "vatRateBp" | "customerId">) {
+/** What `prepare` needs from the document being edited (an invoice, or the quote being converted). */
+type ExistingDocument = Pick<Invoice, 'vatRateBp' | 'customerId' | 'bankAccountId' | 'bankName' | 'bankCode' | 'iban'>;
+
+export async function prepare(companyId: number, body: InvoiceBody, existing?: ExistingDocument) {
   const final = body.status === 'SENT';
 
   if (body.dueDate && body.dueDate < body.date) {
@@ -176,6 +183,9 @@ export async function prepare(companyId: number, body: InvoiceBody, existing?: P
     const found = await prisma.bankAccount.findFirst({ where: { id: body.bankAccountId, companyId } });
     if (!found) throw new HttpError(400, 'საბანკო ანგარიში ვერ მოიძებნა', 'bankAccountId');
     bank = { bankName: found.bankName, bankCode: found.bankCode, iban: found.iban };
+  } else if (existing && existing.bankAccountId === null && existing.iban) {
+    // The account was deleted after this document was made: keep the details it was issued with.
+    bank = { bankName: existing.bankName, bankCode: existing.bankCode, iban: existing.iban };
   }
 
   // Products must belong to this company.
@@ -209,8 +219,13 @@ export async function prepare(companyId: number, body: InvoiceBody, existing?: P
         return true;
       }
     });
-    throw new HttpError(400, error.message, line >= 0 ? `items.${line}.discount` : 'discount');
+    const lineField = error instanceof AmountTooLargeError ? 'price' : 'discount';
+    throw new HttpError(400, error.message, line >= 0 ? `items.${line}.${lineField}` : 'discount');
   }
+  // Each part fits, but the sum may not fit in the database column.
+  if (totalsTooLarge(totals)) throw new HttpError(400, AMOUNT_TOO_LARGE, 'items');
+  // A finished document of 0 could never be paid and would stay "overdue" forever.
+  if (final && totals.total === 0) throw new HttpError(400, 'დოკუმენტის ჯამი 0-ია. შეამოწმე ფასები და ფასდაკლება.', 'items');
 
   const data = {
     date: dayToDate(body.date),
@@ -246,6 +261,17 @@ export async function prepare(companyId: number, body: InvoiceBody, existing?: P
     lineTotal: totals.lines[index]!.total,
   }));
   return { data, items };
+}
+
+/**
+ * An act quotes the invoice's number, date, buyer and total in its stored text. Changing, reopening
+ * or deleting the invoice under it would make the two disagree, so the act has to go first.
+ */
+export async function ensureNoLiveAct(invoiceId: number, action: string): Promise<void> {
+  const act = await prisma.act.findFirst({ where: { invoiceId, deletedAt: null }, select: { number: true } });
+  if (act) {
+    throw new HttpError(409, `ამ ინვოისზე შექმნილია აქტი № ${act.number}. ინვოისის ${action} ჯერ აქტი წაშალე, შემდეგ კი თავიდან შექმენი.`);
+  }
 }
 
 export function numberTaken(): HttpError {
@@ -312,6 +338,7 @@ invoicesRouter.put('/invoices/:id', async (req, res) => {
     include: { payments: { select: { amount: true } } },
   });
   if (!existing) throw notFound('ინვოისი');
+  await ensureNoLiveAct(existing.id, 'შესაცვლელად');
   const body = parse(invoiceSchema, req.body);
   const { data, items } = await prepare(existing.companyId, body, existing);
   const number = body.number ?? existing.number;
@@ -327,8 +354,9 @@ invoicesRouter.put('/invoices/:id', async (req, res) => {
   }
   let status: string = body.status;
   if (existing.status === 'PAID' && body.status === 'SENT') {
-    // Saving a paid invoice keeps it paid, unless the new total is no longer covered by its payments.
-    status = paid > 0 && paid < data.total ? 'SENT' : 'PAID';
+    // Saving a paid invoice keeps it paid. Only a higher total that its payments no longer cover
+    // reopens it; an invoice marked paid by hand with a partial payment stays paid on other edits.
+    status = paid > 0 && paid < data.total && data.total > existing.total ? 'SENT' : 'PAID';
   }
 
   try {

@@ -1,6 +1,7 @@
 import type { BackupFileDto, BackupKind, BackupStateDto, RestoreResultDto } from '@billio/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../api.ts';
+import { useCompanies } from '../../CompanyContext.tsx';
 import { AutoSaveField } from '../../components/AutoSaveField.tsx';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
@@ -19,14 +20,15 @@ const KIND_LABEL: Record<BackupKind, string> = {
 const RESTORED_KEY = 'billio:restored';
 
 function formatSize(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} კბ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} მბ`;
 }
 
 type RestoreSource = { kind: 'saved'; file: BackupFileDto } | { kind: 'upload'; file: File };
 
 /** App-wide (not per company): the whole database and all images in one file. */
 export function BackupCard() {
+  const { refreshBackupWarning } = useCompanies();
   const [state, setState] = useState<BackupStateDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -53,6 +55,7 @@ export function BackupCard() {
     try {
       const file = await api.post<BackupFileDto>('/backups', {});
       setState(await api.get<BackupStateDto>('/backups'));
+      void refreshBackupWarning();
       setBanner({ kind: 'success', text: `ასლი შეიქმნა: ${file.name}` });
     } catch (e) {
       setBanner({ kind: 'error', text: errorMessage(e) });
@@ -73,7 +76,9 @@ export function BackupCard() {
       // Everything on screen may have changed: start over with the restored data.
       sessionStorage.setItem(
         RESTORED_KEY,
-        `მონაცემები აღდგა ასლიდან: ${result.restoredFrom}. აღდგენამდე არსებული მდგომარეობა შეინახა ასლად: ${result.safetyBackup}.`,
+        result.safetyBackup
+          ? `მონაცემები აღდგა ასლიდან: ${result.restoredFrom}. აღდგენამდე არსებული მდგომარეობა შეინახა ასლად: ${result.safetyBackup}.`
+          : `მონაცემები აღდგა ასლიდან: ${result.restoredFrom}. წინა მონაცემები დაზიანებული იყო და მათი ასლი ვერ შეიქმნა.`,
       );
       window.location.reload();
     } catch (e) {
@@ -124,7 +129,11 @@ export function BackupCard() {
             placeholder={state.defaultDir}
             spellCheck={false}
             hint={`ცარიელი: ${state.defaultDir}`}
-            onSave={async (dir) => setState(await api.put<BackupStateDto>('/backups/dir', { dir }))}
+            onSave={async (dir) => {
+              setState(await api.put<BackupStateDto>('/backups/dir', { dir }));
+              // A new folder may have fixed a failing automatic backup: update the warning on every page.
+              void refreshBackupWarning();
+            }}
           />
         )}
         <div className="backup-buttons">
@@ -149,6 +158,11 @@ export function BackupCard() {
         {banner && (
           <p className={banner.kind === 'error' ? 'banner banner--error' : 'banner banner--success'} role={banner.kind === 'error' ? 'alert' : 'status'}>
             {banner.text}
+          </p>
+        )}
+        {state?.autoWarning && (
+          <p className="banner banner--error" role="alert">
+            {state.autoWarning}
           </p>
         )}
         {state && (

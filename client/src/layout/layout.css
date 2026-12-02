@@ -243,3 +243,13 @@
     transition: none;
   }
 }
+
+/* Shown above every page while automatic backups are failing. */
+.app-warning {
+  margin: 0 0 var(--space-4);
+}
+
+.app-warning a {
+  color: inherit;
+  font-weight: 600;
+}

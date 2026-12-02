@@ -246,7 +246,7 @@ ${opts.fontCss}
 ${baseCss(opts.accent, textOnAccent(opts.accent))}
 </style>
 </head>
-<body class="tpl-${opts.template} mode-${opts.mode}">
+<body class="tpl-${esc(opts.template)} mode-${opts.mode}">
 <main class="page">
 ${opts.body}
 </main>

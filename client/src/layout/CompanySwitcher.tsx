@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '../api.ts';
 import { useCompanies } from '../CompanyContext.tsx';
+import { confirmLeavingUnsaved } from '../useUnsavedChangesGuard.ts';
 
 /** Active company picker at the top of the menu. */
 export function CompanySwitcher() {
@@ -29,6 +30,9 @@ export function CompanySwitcher() {
         className="control control--select company-switcher__select"
         value={activeCompanyId ?? ''}
         onChange={async (event) => {
+          // A new invoice is made for the active company: switching starts it over. Ask first.
+          // (The select is controlled, so "stay" leaves the old company shown.)
+          if (!confirmLeavingUnsaved()) return;
           setError(null);
           try {
             await switchTo(Number(event.target.value));

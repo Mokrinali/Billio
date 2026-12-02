@@ -39,6 +39,8 @@ export function SettingsPage() {
         <Card>
           <EmptyState title="მონაცემები ვერ ჩაიტვირთა" text={error} />
         </Card>
+        {/* If the database itself is damaged, a backup is the way back: keep it reachable here. */}
+        <BackupCard />
       </Page>
     );
   }
@@ -141,10 +143,16 @@ function CompanySettings({ companyId }: { companyId: number }) {
       <EmailTemplatesCard companyId={company.id} />
       <TermTemplatesCard
         companyId={company.id}
-        onChanged={async () => {
-          // A deleted template may have been the default; reload both.
-          setCompany(await api.get<CompanyDto>(`/companies/${companyId}`));
-          setTermsVersion((version) => version + 1);
+        onChanged={() => {
+          // A deleted template may have been the default; reload both. A failed reload only means the
+          // defaults card shows the old choice until the page is opened again.
+          api
+            .get<CompanyDto>(`/companies/${companyId}`)
+            .then((loaded) => {
+              setCompany(loaded);
+              setTermsVersion((version) => version + 1);
+            })
+            .catch(() => setTermsVersion((version) => version + 1));
         }}
       />
     </>

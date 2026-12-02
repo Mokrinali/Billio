@@ -7,7 +7,7 @@ import {
   type InvoiceDto,
   type SendEmailInput,
 } from '@billio/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
 import { Dialog } from '../../components/Dialog.tsx';
@@ -35,21 +35,27 @@ export function SendEmailDialog({ invoiceId, kind, onClose, onSent }: SendEmailD
   const [errors, setErrors] = useState<{ to?: string; form?: string }>({});
   const [busy, setBusy] = useState<'loading' | 'sending' | null>(null);
 
+  // The request the dialog is waiting for: an older, slower answer (another invoice, another
+  // language) must not replace it.
+  const latest = useRef(0);
+
   const load = async (id: number, language?: EmailLanguage, keepRecipient = false) => {
+    const request = ++latest.current;
     setBusy('loading');
     setErrors({});
     try {
       const params = new URLSearchParams({ kind });
       if (language) params.set('language', language);
       const loaded = await api.get<EmailDraftDto>(`/invoices/${id}/email-draft?${params}`);
+      if (request !== latest.current) return;
       setDraft(loaded);
       if (!keepRecipient) setTo(loaded.to);
       setSubject(loaded.subject);
       setBody(loaded.body);
     } catch (e) {
-      setErrors({ form: errorMessage(e) });
+      if (request === latest.current) setErrors({ form: errorMessage(e) });
     } finally {
-      setBusy(null);
+      if (request === latest.current) setBusy(null);
     }
   };
 

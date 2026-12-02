@@ -131,3 +131,29 @@ describe('guessImportMapping', () => {
     expect(guessImportMapping(['Code', 'Price', 'Product name', 'Unit'])).toEqual({ price: 1, name: 2, unit: 3 });
   });
 });
+
+describe('parsePrice from Excel numbers', () => {
+  it('rounds half up despite floating point (1.005 -> 1.01)', () => {
+    expect(parsePrice(1.005)).toBe(101);
+    expect(parsePrice(0.285)).toBe(29);
+    expect(parsePrice(12.3000000001)).toBe(1230);
+  });
+
+  it('refuses a price the database cannot hold', () => {
+    expect(parsePrice(21_474_836.47)).toBe(2_147_483_647);
+    expect(parsePrice(21_474_836.48)).toBe('invalid');
+  });
+});
+
+describe('import details found in the second review', () => {
+  it('"does not include VAT" is not read as included', () => {
+    expect(parseVatMode('ფასი არ მოიცავს დღგ-ს')).toBe('invalid');
+    expect(parseVatMode('not included')).toBe('invalid');
+    expect(parseVatMode('ფასი მოიცავს დღგ-ს')).toBe('INCLUDED');
+  });
+
+  it('"unit price" is the price column, not the unit', () => {
+    expect(guessImportMapping(['დასახელება', 'ერთეულის ფასი', 'ვალუტა'])).toEqual({ name: 0, price: 1, currency: 2 });
+    expect(guessImportMapping(['Name', 'Unit price', 'Unit'])).toEqual({ name: 0, price: 1, unit: 2 });
+  });
+});

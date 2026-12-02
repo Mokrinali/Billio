@@ -1,8 +1,8 @@
 import { formatMinor, formatMoney, isoToDisplay, parsePrice, toIsoDate, type InvoiceDto, type PaymentDto } from '@billio/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
-import { DateField } from '../../components/DateField.tsx';
+import { DATE_FORMAT_ERROR, DateField } from '../../components/DateField.tsx';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Field } from '../../components/Field.tsx';
 import { StatusBadge } from '../../components/StatusBadge.tsx';
@@ -22,24 +22,32 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
   const [amount, setAmount] = useState('');
   const [errors, setErrors] = useState<{ amount?: string; date?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
+  const [dateInvalid, setDateInvalid] = useState(false);
+  // The invoice the dialog shows now: a slow answer for an earlier one must not replace it.
+  const currentId = useRef<number | null>(null);
 
   const load = async (id: number) => {
     const [loadedInvoice, loadedPayments] = await Promise.all([
       api.get<InvoiceDto>(`/invoices/${id}`),
       api.get<PaymentDto[]>(`/invoices/${id}/payments`),
     ]);
-    setInvoice(loadedInvoice);
-    setPayments(loadedPayments);
-    setAmount(formatMinor(Math.max(0, loadedInvoice.total - loadedInvoice.paid)));
+    if (currentId.current === id) {
+      setInvoice(loadedInvoice);
+      setPayments(loadedPayments);
+      setAmount(formatMinor(Math.max(0, loadedInvoice.total - loadedInvoice.paid)));
+    }
     return loadedInvoice;
   };
 
   useEffect(() => {
+    currentId.current = invoiceId;
     if (invoiceId === null) return;
     setInvoice(null);
     setErrors({});
     setDate(toIsoDate(new Date()));
-    load(invoiceId).catch((e) => setErrors({ form: errorMessage(e) }));
+    load(invoiceId).catch((e) => {
+      if (currentId.current === invoiceId) setErrors({ form: errorMessage(e) });
+    });
   }, [invoiceId]);
 
   const remaining = invoice ? Math.max(0, invoice.total - invoice.paid) : 0;
@@ -49,6 +57,10 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
     const value = parsePrice(amount);
     if (value === null || value === 'invalid' || value === 0) {
       setErrors({ amount: 'ჩაწერე თანხა, მაგ. 150.00' });
+      return;
+    }
+    if (dateInvalid) {
+      setErrors({ date: DATE_FORMAT_ERROR });
       return;
     }
     if (!date) {
@@ -86,6 +98,7 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
   return (
     <Dialog
       open={invoiceId !== null}
+      busy={busy}
       wide
       title={invoice ? `გადახდები: № ${invoice.number}` : 'გადახდები'}
       onClose={onClose}
@@ -139,7 +152,7 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
             <p className="muted">მონახაზზე გადახდა ვერ ჩაინიშნება. ჯერ შეინახე ინვოისი.</p>
           ) : remaining > 0 ? (
             <div className="form-grid">
-              <DateField label="გადახდის თარიღი" value={date} onChange={setDate} error={errors.date} />
+              <DateField label="გადახდის თარიღი" value={date} onChange={setDate} onInvalidChange={setDateInvalid} error={errors.date} />
               <Field
                 label="თანხა"
                 value={amount}

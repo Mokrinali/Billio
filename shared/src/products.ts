@@ -15,8 +15,8 @@ export const PRODUCT_LIMITS = {
   nameMaxLength: 200,
   unitMaxLength: 30,
   noteMaxLength: 2000,
-  /** 999,999,999.99 in minor units */
-  maxPrice: 99_999_999_999,
+  /** 21,474,836.47 in minor units: what the database column holds (MAX_STORED_VALUE). */
+  maxPrice: 2_147_483_647,
   maxImportRows: 5000,
 } as const;
 
@@ -66,7 +66,8 @@ export function parsePrice(value: CellValue | undefined): number | null | 'inval
   if (value === null || value === undefined) return null;
   if (typeof value === 'number') {
     if (!Number.isFinite(value) || value < 0) return 'invalid';
-    const minor = Math.round(value * 100);
+    // 1.005 × 100 is 100.49999… in floating point; trimming the noise first rounds it to 101 as people expect.
+    const minor = Math.round(Number((value * 100).toFixed(6)));
     return minor > PRODUCT_LIMITS.maxPrice ? 'invalid' : minor;
   }
   let cleaned = value.replace(/[\s ₾$€]/g, '').replace(/(ლარი|ლ\.|gel|usd|eur)$/i, '');
@@ -109,6 +110,9 @@ export function parseVatMode(value: CellValue | undefined): VatMode | null | 'in
     if (VAT_MODE_LABEL[mode].toLowerCase() === raw) return mode;
   }
   if (/არგადამხდელი|გარეშე|^არა$|^no$|^none$|^0%?$/.test(raw)) return 'NONE';
+  // "does not include VAT" contains the word "includes": it must not be read as INCLUDED. Without
+  // VAT in the price, VAT is either added or not paid at all; that is for the user to say.
+  if (/არ\s*მოიცავს|not\s*included|excluding|excl\.?/.test(raw)) return 'invalid';
   if (/ემატება|^\+|added/.test(raw)) return 'ADDED';
   if (/მოიცავს|ჩათვლით|included|^კი$|^yes$|^18%?$/.test(raw)) return 'INCLUDED';
   return 'invalid';
@@ -169,7 +173,9 @@ export function guessImportMapping(headers: string[]): Partial<Record<ImportFiel
   };
   const mapping: Partial<Record<ImportField, number>> = {};
   const used = new Set<number>();
-  for (const field of IMPORT_FIELDS) {
+  // Price first: "ერთეულის ფასი" / "Unit price" is a price column, not the unit.
+  const order: ImportField[] = ['name', 'price', ...IMPORT_FIELDS.filter((field) => field !== 'name' && field !== 'price')];
+  for (const field of order) {
     const index = headers.findIndex((header, i) => !used.has(i) && patterns[field].test(header));
     if (index >= 0) {
       mapping[field] = index;

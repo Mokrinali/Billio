@@ -147,12 +147,31 @@ export function header(/** @type {string} */ raw, /** @type {string} */ name) {
 }
 
 /**
+ * The attachment's file name from part headers: plain `filename=`, RFC 2231 `filename*=` and its
+ * split form `filename*0*=utf-8''…; filename*1*=…`, or the encoded `name=` of Content-Type.
+ */
+function attachmentName(/** @type {string} */ headText) {
+  const pieces = [...headText.matchAll(/filename\*(\d+)?(\*)?="?([^";\r\n]*)"?/gi)]
+    .map((match) => ({ index: Number(match[1] ?? 0), encoded: Boolean(match[2]) || match[1] === undefined, value: match[3] ?? '' }))
+    .sort((a, b) => a.index - b.index);
+  if (pieces.length > 0) {
+    const joined = pieces
+      .map((piece) => (piece.encoded ? piece.value.replace(/^[\w-]+'[\w-]*'/, '') : encodeURIComponent(piece.value)))
+      .join('');
+    return decodeURIComponent(joined);
+  }
+  const plain = /filename="?([^";\r\n]+)"?/i.exec(headText) ?? /\bname="([^"]+)"/i.exec(headText);
+  return plain ? decodeHeader(plain[1] ?? '') : '';
+}
+
+/**
  * The parts of a multipart message with their decoded bodies.
  * @returns {{ contentType: string, filename: string, body: Buffer }[]}
  */
 export function mimeParts(/** @type {string} */ raw) {
   const boundary = /boundary="?([^";\r\n]+)"?/i.exec(raw)?.[1];
-  const sections = boundary ? raw.split(`--${boundary}`).slice(1, -1) : [raw.slice(raw.indexOf('\r\n\r\n') + 4)];
+  // A message without attachments is a single part: its own headers and body.
+  const sections = boundary ? raw.split(`--${boundary}`).slice(1, -1) : [raw];
   /** @type {{ contentType: string, filename: string, body: Buffer }[]} */
   const parts = [];
   for (const section of sections) {
@@ -173,8 +192,7 @@ export function mimeParts(/** @type {string} */ raw) {
               'latin1',
             )
           : Buffer.from(bodyText, 'utf8');
-    const filenameMatch = /filename\*?=(?:UTF-8'')?"?([^";\r\n]+)"?/i.exec(headText);
-    const filename = filenameMatch ? decodeHeader(decodeURIComponent(filenameMatch[1] ?? '')) : '';
+    const filename = attachmentName(headText);
     parts.push({ contentType: (/content-type:\s*([^;\s]+)/i.exec(headText)?.[1] ?? '').toLowerCase(), filename, body });
   }
   return parts;

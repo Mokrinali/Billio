@@ -359,6 +359,8 @@ export interface RemindersDto {
 
 export interface AppSettingsDto {
   activeCompanyId: number | null;
+  /** Set when the last automatic backup failed, until one succeeds again. */
+  backupWarning: string | null;
 }
 
 export interface ApiErrorBody {
@@ -386,10 +388,13 @@ export interface BackupStateDto {
   defaultDir: string;
   lastAutoBackupAt: string | null;
   autoKept: number;
+  /** Set when the last automatic backup failed, until one succeeds again. */
+  autoWarning: string | null;
   files: BackupFileDto[];
 }
 
 export interface RestoreResultDto {
   restoredFrom: string;
-  safetyBackup: string;
+  /** Null when the database being replaced was damaged and could not be copied. */
+  safetyBackup: string | null;
 }

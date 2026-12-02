@@ -46,6 +46,25 @@ export interface InvoiceTotals {
 
 export class InvoiceMathError extends Error {}
 
+/**
+ * The largest amount (minor units) or quantity (thousandths) the database can store:
+ * its columns are 32-bit integers. 2,147,483,647 = 21,474,836.47 in money.
+ */
+export const MAX_STORED_VALUE = 2_147_483_647;
+export const AMOUNT_TOO_LARGE = 'თანხა ძალიან დიდია: ერთ დოკუმენტში მაქსიმუმ 21,474,836.47';
+
+/** A line or document amount above MAX_STORED_VALUE. */
+export class AmountTooLargeError extends InvoiceMathError {
+  constructor() {
+    super(AMOUNT_TOO_LARGE);
+  }
+}
+
+/** True when any amount of the document would not fit in the database. */
+export function totalsTooLarge(totals: InvoiceTotals): boolean {
+  return totals.subtotal > MAX_STORED_VALUE || totals.total > MAX_STORED_VALUE || totals.lines.some((line) => line.gross > MAX_STORED_VALUE);
+}
+
 /** round(a × b ÷ c), half-up, exact for large values (BigInt). Inputs must be non-negative integers. */
 export function mulDivRound(a: number, b: number, c: number): number {
   const product = BigInt(a) * BigInt(b);
@@ -71,6 +90,7 @@ export function calculateLine(line: LineInput): LineResult {
   if (!Number.isSafeInteger(line.quantity) || line.quantity < 0) throw new InvoiceMathError('არასწორი რაოდენობა');
   if (!Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0) throw new InvoiceMathError('არასწორი ფასი');
   const gross = mulDivRound(line.quantity, line.unitPrice, QUANTITY_SCALE);
+  if (gross > MAX_STORED_VALUE) throw new AmountTooLargeError();
   const discount = discountAmount(gross, line.discount);
   return { gross, discount, total: gross - discount };
 }
@@ -122,7 +142,15 @@ export function parseQuantity(input: string): number | null | 'invalid' {
   const match = /^(\d+)(?:\.(\d{1,3}))?$/.exec(cleaned);
   if (!match) return 'invalid';
   const value = Number(match[1]) * QUANTITY_SCALE + Number((match[2] ?? '').padEnd(3, '0'));
-  return Number.isSafeInteger(value) && value <= 1_000_000_000_000 ? value : 'invalid';
+  return Number.isSafeInteger(value) && value <= MAX_STORED_VALUE ? value : 'invalid';
+}
+
+/**
+ * "2,500" may mean two and a half (comma as decimal mark) or two thousand five hundred (comma as
+ * thousands separator, as in prices). Rather than guess, the form asks the user to write it plainly.
+ */
+export function isAmbiguousQuantity(input: string): boolean {
+  return /^\d{1,3},\d{3}$/.test(input.replace(/[\s ]/g, ''));
 }
 
 /** 2500 -> "2.5", 8000 -> "8" */

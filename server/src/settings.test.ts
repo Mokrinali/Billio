@@ -30,7 +30,7 @@ describe('two companies', () => {
 
     const list = await call<CompanyListItem[]>('GET', '/companies');
     expect(list.body.map((c) => c.name)).toEqual(['შპს ალფა', 'შპს ბეტა']);
-    expect((await call('GET', '/settings')).body).toEqual({ activeCompanyId: a.id });
+    expect((await call('GET', '/settings')).body).toEqual({ activeCompanyId: a.id, backupWarning: null });
   });
 
   it('changes one requisite at a time without touching the others', async () => {
@@ -49,6 +49,21 @@ describe('two companies', () => {
     await call('PATCH', `/companies/${b.id}`, { taxId: '205123456', website: 'www.beta.ge' });
     const other = await call<CompanyDto>('GET', `/companies/${b.id}`);
     expect(other.body).toMatchObject({ taxId: '205123456', website: 'www.beta.ge', address: '', phone: '' });
+  });
+
+  it('checks the company tax ID like a customer one (empty is allowed)', async () => {
+    const short = await call<{ error: string; field: string }>('PATCH', `/companies/${b.id}`, { taxId: '1234' });
+    expect(short.status).toBe(400);
+    expect(short.body.error).toContain('9 ციფრი');
+    const letters = await call<{ error: string }>('PATCH', `/companies/${b.id}`, { taxId: '20512345A' });
+    expect(letters.status).toBe(400);
+    expect((await call<CompanyDto>('GET', `/companies/${b.id}`)).body.taxId).toBe('205123456');
+
+    const spaced = await call<CompanyDto>('PATCH', `/companies/${b.id}`, { taxId: '010 010 123 45' });
+    expect(spaced.body.taxId).toBe('01001012345');
+    const cleared = await call<CompanyDto>('PATCH', `/companies/${b.id}`, { taxId: '' });
+    expect(cleared.body.taxId).toBe('');
+    await call('PATCH', `/companies/${b.id}`, { taxId: '205123456' });
   });
 
   it('gives each company its own logo', async () => {
@@ -126,10 +141,21 @@ describe('two companies', () => {
     const initial = await call<NumberingDto>('GET', `/companies/${a.id}/numbering`);
     expect(initial.body).toEqual({ prefix: 'INV-', nextNumber: 1, digits: 4, yearlyReset: false, preview: 'INV-0001' });
 
-    await call('PATCH', `/companies/${a.id}/numbering`, { prefix: 'INV-2026-' });
+    // Yearly reset needs the year in the prefix, or next year's numbers would repeat this year's.
+    const noYear = await call<{ error: string; field: string }>('PATCH', `/companies/${a.id}/numbering`, { yearlyReset: true });
+    expect(noYear.status).toBe(400);
+    expect(noYear.body.field).toBe('yearlyReset');
+    expect(noYear.body.error).toContain('{YYYY}');
+
+    const year = new Date().getFullYear();
+    await call('PATCH', `/companies/${a.id}/numbering`, { prefix: 'INV-{YYYY}-' });
     await call('PATCH', `/companies/${a.id}/numbering`, { nextNumber: 132 });
     const updated = await call<NumberingDto>('PATCH', `/companies/${a.id}/numbering`, { yearlyReset: true });
-    expect(updated.body).toEqual({ prefix: 'INV-2026-', nextNumber: 132, digits: 4, yearlyReset: true, preview: 'INV-2026-0132' });
+    expect(updated.body).toEqual({ prefix: 'INV-{YYYY}-', nextNumber: 132, digits: 4, yearlyReset: true, preview: `INV-${year}-0132` });
+
+    const removeYear = await call<{ field: string }>('PATCH', `/companies/${a.id}/numbering`, { prefix: 'INV-' });
+    expect(removeYear.status).toBe(400);
+    expect(removeYear.body.field).toBe('prefix');
 
     const other = await call<NumberingDto>('GET', `/companies/${b.id}/numbering`);
     expect(other.body.preview).toBe('INV-0001');
@@ -168,8 +194,8 @@ describe('two companies', () => {
   });
 
   it('switches the active company', async () => {
-    expect((await call('PUT', '/settings/active-company', { companyId: b.id })).body).toEqual({ activeCompanyId: b.id });
-    expect((await call('GET', '/settings')).body).toEqual({ activeCompanyId: b.id });
+    expect((await call('PUT', '/settings/active-company', { companyId: b.id })).body).toEqual({ activeCompanyId: b.id, backupWarning: null });
+    expect((await call('GET', '/settings')).body).toEqual({ activeCompanyId: b.id, backupWarning: null });
     expect((await call('PUT', '/settings/active-company', { companyId: 99999 })).status).toBe(404);
   });
 
@@ -193,7 +219,7 @@ describe('two companies', () => {
     expect((await call('DELETE', `/companies/${b.id}`)).status).toBe(204);
     expect(fs.existsSync(path.dirname(logo))).toBe(false);
     expect((await call('GET', `/companies/${b.id}`)).status).toBe(404);
-    expect((await call('GET', '/settings')).body).toEqual({ activeCompanyId: a.id });
+    expect((await call('GET', '/settings')).body).toEqual({ activeCompanyId: a.id, backupWarning: null });
   });
 });
 

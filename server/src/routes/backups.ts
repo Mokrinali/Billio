@@ -8,6 +8,8 @@ import { contentDisposition } from '../document/invoiceDocument.ts';
 import { HttpError, parse } from '../http.ts';
 import {
   AUTO_BACKUPS_KEPT,
+  autoBackupTick,
+  autoBackupWarning,
   backupDir,
   backupFilePath,
   createBackup,
@@ -21,12 +23,14 @@ export const backupsRouter = Router();
 const MAX_BACKUP_BYTES = 500 * 1024 * 1024;
 
 async function state(): Promise<BackupStateDto> {
-  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
+  // A damaged database must not hide the backup list: restoring is how the user gets out of it.
+  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } }).catch(() => null);
   return {
     dir: await backupDir(),
     defaultDir: defaultBackupDir(),
     lastAutoBackupAt: settings?.lastAutoBackupAt?.toISOString() ?? null,
     autoKept: AUTO_BACKUPS_KEPT,
+    autoWarning: autoBackupWarning(),
     files: await listBackups(),
   };
 }
@@ -50,9 +54,20 @@ backupsRouter.put('/backups/dir', async (req, res) => {
     } catch {
       throw new HttpError(400, 'ეს საქაღალდე ვერ შეიქმნა', 'dir');
     }
+    // A folder that exists but cannot be written to (read-only, no permission) would only show up
+    // later, when the automatic backup fails. Test it now.
+    const probe = path.join(dir, `.billio-write-test-${process.pid}`);
+    try {
+      fs.writeFileSync(probe, 'ok');
+      fs.rmSync(probe, { force: true });
+    } catch {
+      throw new HttpError(400, 'ამ საქაღალდეში ჩაწერა არ შეიძლება. აირჩიე სხვა საქაღალდე.', 'dir');
+    }
   }
   const value = dir && path.resolve(dir) !== path.resolve(defaultBackupDir()) ? path.resolve(dir) : '';
   await prisma.appSettings.upsert({ where: { id: 1 }, create: { id: 1, backupDir: value }, update: { backupDir: value } });
+  // If today's automatic backup failed (e.g. the old folder was unreachable), try again in the new one.
+  if (autoBackupWarning()) await autoBackupTick();
   res.json(await state());
 });
 
@@ -66,7 +81,7 @@ backupsRouter.get('/backups/files/:name', async (req, res) => {
 
 backupsRouter.post('/backups/files/:name/restore', async (req, res) => {
   const file = await backupFilePath(req.params.name);
-  const body: RestoreResultDto = await restoreBackup(fs.readFileSync(file), req.params.name);
+  const body: RestoreResultDto = await restoreBackup(fs.readFileSync(file), req.params.name, res);
   res.json(body);
 });
 
@@ -74,6 +89,6 @@ backupsRouter.post('/backups/files/:name/restore', async (req, res) => {
 backupsRouter.post('/backups/restore', express.raw({ type: () => true, limit: MAX_BACKUP_BYTES }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'აირჩიე ასლის ფაილი');
   const name = typeof req.query.name === 'string' ? req.query.name : 'ფაილი';
-  const body: RestoreResultDto = await restoreBackup(req.body, name);
+  const body: RestoreResultDto = await restoreBackup(req.body, name, res);
   res.json(body);
 });

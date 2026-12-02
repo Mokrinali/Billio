@@ -1,5 +1,9 @@
 // The invoice form as the user types it (text fields), and its conversion to numbers.
 import {
+  AMOUNT_TOO_LARGE,
+  AmountTooLargeError,
+  totalsTooLarge,
+  isAmbiguousQuantity,
   calculateInvoice,
   calculateLine,
   formatMinor,
@@ -161,6 +165,8 @@ export interface Evaluation {
   /** Per line: what is wrong with what was typed. */
   lineErrors: LineErrors[];
   discountError?: string;
+  /** The document total is larger than the database can store. */
+  totalError?: string;
   /** Line totals for display, by line index (0 for lines that cannot be computed yet). */
   lineTotals: number[];
   totals: InvoiceTotals;
@@ -181,7 +187,8 @@ export function evaluate(draft: InvoiceDraft): Evaluation {
     if (isBlankLine(item)) return;
 
     const quantity = parseQuantity(item.quantity);
-    if (quantity === 'invalid') errors.quantity = 'რიცხვი, მაქს. 3 ათწილადი';
+    if (isAmbiguousQuantity(item.quantity)) errors.quantity = `გაურკვეველია: ჩაწერე ${item.quantity.replace(/\D/g, '')} ან ${item.quantity.replace(',', '.').replace(/0+$/, '').replace(/\.$/, '')}`;
+    else if (quantity === 'invalid') errors.quantity = 'რიცხვი, მაქს. 3 ათწილადი';
     const price = parsePrice(item.price);
     if (price === 'invalid') errors.price = 'ფასი ვერ წავიკითხე';
     const discount = parseDiscount(item.discountType, item.discount);
@@ -197,7 +204,9 @@ export function evaluate(draft: InvoiceDraft): Evaluation {
       lineTotals[index] = calculateLine(line).total;
       inputs.push({ index, line });
     } catch (error) {
-      errors.discount = error instanceof InvoiceMathError ? error.message : 'შეცდომა';
+      const message = error instanceof InvoiceMathError ? error.message : 'შეცდომა';
+      if (error instanceof AmountTooLargeError) errors.price = message;
+      else errors.discount = message;
     }
   });
 
@@ -215,12 +224,13 @@ export function evaluate(draft: InvoiceDraft): Evaluation {
     discountError = error instanceof InvoiceMathError ? error.message : 'შეცდომა';
     totals = calculateInvoice(lines, draft.vatMode, { type: null, value: 0 });
   }
+  const totalError = totalsTooLarge(totals) ? AMOUNT_TOO_LARGE : undefined;
 
-  return { lineErrors, discountError, lineTotals, totals, inputs };
+  return { lineErrors, discountError, totalError, lineTotals, totals, inputs };
 }
 
 export function hasErrors(evaluation: Evaluation): boolean {
-  return Boolean(evaluation.discountError) || evaluation.lineErrors.some((errors) => Object.keys(errors).length > 0);
+  return Boolean(evaluation.discountError || evaluation.totalError) || evaluation.lineErrors.some((errors) => Object.keys(errors).length > 0);
 }
 
 /** What is sent to the server. Call only when `evaluate` found no errors. */

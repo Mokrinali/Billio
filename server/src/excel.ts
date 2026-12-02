@@ -24,6 +24,9 @@ function cellValue(value: ExcelJS.CellValue): CellValue {
   return String(value);
 }
 
+/** Columns read from an import file; a product list needs only a handful. */
+const MAX_COLUMNS = 50;
+
 /** Reads the first sheet that has data: the first non-empty row is the header. */
 export async function readFirstSheet(data: Buffer, maxRows: number): Promise<SheetData> {
   const workbook = new ExcelJS.Workbook();
@@ -35,25 +38,38 @@ export async function readFirstSheet(data: Buffer, maxRows: number): Promise<She
 
   const sheet = workbook.worksheets.find((ws) => ws.actualRowCount > 0);
   if (!sheet) throw new HttpError(400, 'ფაილი ცარიელია');
+  // Refuse a sheet that is too long before touching its rows (plus the header and a few blank ones).
+  if (sheet.actualRowCount > maxRows + 10) {
+    throw new HttpError(400, `ფაილში ${sheet.actualRowCount - 1} სტრიქონია. ერთ ჯერზე მაქსიმუმ ${maxRows}.`);
+  }
 
   let headers: string[] | null = null;
   const rows: SheetData['rows'] = [];
-  const width = sheet.columnCount;
+  let rowCount = 0;
+  // One stray cell far to the right would otherwise make every row thousands of cells wide.
+  const width = Math.min(sheet.columnCount, MAX_COLUMNS);
 
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (headers !== null && rowCount >= maxRows) {
+      rowCount++; // only counted: already too many
+      return;
+    }
     const cells: CellValue[] = [];
-    for (let column = 1; column <= width; column++) cells.push(cellValue(row.getCell(column).value));
+    // findCell, not getCell: getCell creates the missing cells, which for wide sparse rows fills the memory.
+    for (let column = 1; column <= width; column++) cells.push(cellValue(row.findCell(column)?.value ?? null));
     if (cells.every((cell) => cell === null)) return;
     if (headers === null) {
       headers = cells.map((cell, index) => (cell === null ? `სვეტი ${index + 1}` : String(cell).trim()));
       return;
     }
-    rows.push({ row: rowNumber, cells });
+    rowCount++;
+    // Past the limit only count, so a huge file does not fill the memory before it is refused.
+    if (rowCount <= maxRows) rows.push({ row: rowNumber, cells });
   });
 
   if (headers === null) throw new HttpError(400, 'ფაილი ცარიელია');
-  if (rows.length > maxRows) {
-    throw new HttpError(400, `ფაილში ${rows.length} სტრიქონია. ერთ ჯერზე მაქსიმუმ ${maxRows}.`);
+  if (rowCount > maxRows) {
+    throw new HttpError(400, `ფაილში ${rowCount} სტრიქონია. ერთ ჯერზე მაქსიმუმ ${maxRows}.`);
   }
   return { headers, rows };
 }

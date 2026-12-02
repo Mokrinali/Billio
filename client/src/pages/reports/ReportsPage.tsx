@@ -14,7 +14,7 @@ import {
   type ReportPreset,
   type ReportProductRow,
 } from '@billio/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../api.ts';
 import { Card } from '../../components/Card.tsx';
 import { DateField } from '../../components/DateField.tsx';
@@ -175,9 +175,18 @@ function CurrencySection({ report }: { report: CurrencyReport }) {
 /** One bar per month; hovering (or focusing) a bar shows its amount. */
 function SalesChart({ report }: { report: CurrencyReport }) {
   const [active, setActive] = useState<number | null>(null);
-  const width = 720;
+  // Drawn at the real on-screen width, so the axis text stays readable on a phone instead of shrinking.
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(720);
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setWidth(Math.max(260, Math.round(element.clientWidth))));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const height = 240;
-  const left = 72;
+  const left = width < 480 ? 52 : 72;
   const right = 8;
   const top = 12;
   const bottom = 28;
@@ -187,13 +196,14 @@ function SalesChart({ report }: { report: CurrencyReport }) {
   const multiYear = new Set(report.months.map((month) => month.month.slice(0, 4))).size > 1;
   const slot = plotWidth / report.months.length;
   const barWidth = Math.max(3, Math.min(40, slot - 2));
-  const labelEvery = Math.ceil(report.months.length / 12);
+  // About 36px per month label.
+  const labelEvery = Math.ceil(report.months.length / Math.max(1, Math.min(12, Math.floor(plotWidth / 36))));
   const y = (value: number) => top + plotHeight - (value / max) * plotHeight;
   const baseline = top + plotHeight;
   const activeMonth = active === null ? null : report.months[active];
 
   return (
-    <div className="sales-chart">
+    <div className="sales-chart" ref={box}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`გაყიდვები თვეების მიხედვით, ${report.currency}`}>
         {ticks.map((tick) => (
           <g key={tick}>

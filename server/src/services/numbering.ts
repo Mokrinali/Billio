@@ -1,6 +1,7 @@
 // Document numbering for invoices, quotes and acts: each type has its own counter per company.
 import { DEFAULT_PREFIX, effectiveNextNumber, formatDocNumber, type DocType } from '@billio/shared';
 import type { NumberSequence, Prisma } from '@prisma/client';
+import { HttpError } from '../http.ts';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,7 +30,8 @@ async function firstFree(tx: Tx, companyId: number, docType: DocType, sequence: 
     // Deleted documents still hold their number, so it is never given out again.
     if (!(await taken(tx, companyId, docType, number))) return { number, counter };
   }
-  throw new Error('No free document number found');
+  // Only if the counter was set back below a very long run of numbers already in use.
+  throw new HttpError(409, 'თავისუფალი ნომერი ვერ მოიძებნა. პარამეტრებში ნუმერაციის „შემდეგი ნომერი“ გაზარდე.');
 }
 
 /** The number the next document will get, without reserving it. */

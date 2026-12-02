@@ -1,5 +1,5 @@
 import { formatMoney, type CompanyDto, type ProductDto } from '@billio/shared';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
@@ -32,12 +32,19 @@ function ProductList({ companyId }: { companyId: number }) {
   const [editing, setEditing] = useState<ProductDto | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
+  // The company gives the new product's default currency and VAT mode.
+  const loadCompany = useCallback(
+    () =>
+      api.get<CompanyDto>(`/companies/${companyId}`).then((loaded) => {
+        setCompany(loaded);
+        return loaded;
+      }),
+    [companyId],
+  );
+
   useEffect(() => {
-    api
-      .get<CompanyDto>(`/companies/${companyId}`)
-      .then(setCompany)
-      .catch((e) => setError(errorMessage(e)));
-  }, [companyId]);
+    loadCompany().catch((e) => setError(errorMessage(e)));
+  }, [loadCompany]);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,7 +73,14 @@ function ProductList({ companyId }: { companyId: number }) {
 
   const openNew = () => {
     setEditing(null);
-    setFormOpen(true);
+    if (company) {
+      setFormOpen(true);
+      return;
+    }
+    // The first load failed (e.g. the server was restarting): try again instead of doing nothing.
+    loadCompany()
+      .then(() => setFormOpen(true))
+      .catch((e) => setError(errorMessage(e)));
   };
   const reload = () => setReloadKey((key) => key + 1);
 

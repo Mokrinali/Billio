@@ -35,7 +35,27 @@ function footer(documentNumber: string): string {
     <span>${safe} · <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`;
 }
 
-export async function renderPdf(html: string, documentNumber: string): Promise<Buffer> {
+/** PDFs rendered at once; more wait their turn, so a burst of requests cannot exhaust memory. */
+const MAX_PARALLEL = 3;
+let running = 0;
+const queue: (() => void)[] = [];
+
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (running >= MAX_PARALLEL) await new Promise<void>((resolve) => queue.push(resolve));
+  running++;
+  try {
+    return await work();
+  } finally {
+    running--;
+    queue.shift()?.();
+  }
+}
+
+export function renderPdf(html: string, documentNumber: string): Promise<Buffer> {
+  return inTurn(() => renderPdfNow(html, documentNumber));
+}
+
+async function renderPdfNow(html: string, documentNumber: string): Promise<Buffer> {
   let instance: Browser;
   try {
     instance = await getBrowser();
@@ -46,7 +66,9 @@ export async function renderPdf(html: string, documentNumber: string): Promise<B
       'PDF-ის შესაქმნელად საჭიროა Chromium. გაუშვი პროგრამა თავიდან (npm run dev) ან: node scripts/run.mjs playwright install chromium',
     );
   }
-  const context = await instance.newContext();
+  // Offline: the document is self-contained (fonts and images are inlined), so nothing in it may
+  // reach the network, whatever text ended up in it.
+  const context = await instance.newContext({ offline: true });
   try {
     const page = await context.newPage();
     await page.setContent(html, { waitUntil: 'load' });

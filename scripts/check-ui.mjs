@@ -113,8 +113,9 @@ try {
   const errors = [];
   desktop.on('pageerror', (error) => errors.push(String(error)));
   desktop.on('console', (message) => {
-    // 400/404/409 replies are expected: the checks deliberately send invalid input.
-    if (message.type() === 'error' && !/status of 4\d\d/.test(message.text())) errors.push(message.text());
+    // 4xx replies are expected: the checks deliberately send invalid input.
+    // 502 is the mail server refusing the deliberately wrong SMTP password (block 9).
+    if (message.type() === 'error' && !/status of (4\d\d|502)/.test(message.text())) errors.push(message.text());
   });
 
   await desktop.goto(BASE + '/');
@@ -230,15 +231,20 @@ try {
   await prefix.blur();
   await fillAndSave(invoiceNumbering(), 'შემდეგი ნომერი', '132');
   check((await invoiceNumbering().locator('.number-preview__value').textContent()) === 'INV-2026-0132', 'settings: number preview after saving');
-  await invoiceNumbering().getByLabel('ნუმერაცია ყოველი წლის დასაწყისში განულდეს').check();
-  await invoiceNumbering().locator('.checkbox', { hasText: 'განულდეს' }).getByText('შენახულია ✓').waitFor();
-  check(true, 'settings: yearly reset saved');
+  // Yearly reset with a fixed year in the prefix would repeat numbers next year: refused, explained.
+  const resetBox = invoiceNumbering().getByLabel('ნუმერაცია ყოველი წლის დასაწყისში განულდეს');
+  await resetBox.check({ force: true }).catch(() => {});
+  await invoiceNumbering().locator('.checkbox', { hasText: 'განულდეს' }).getByText('{YYYY}').waitFor();
+  check(!(await resetBox.isChecked()), 'settings: yearly reset without {YYYY} is refused and explained');
   const year = new Date().getFullYear();
   await fillAndSave(invoiceNumbering(), 'პრეფიქსი', 'INV-{YYYY}-');
   check(
     (await invoiceNumbering().locator('.number-preview__value').textContent()) === `INV-${year}-0132`,
     'settings: {YYYY} in the prefix shows the current year',
   );
+  await resetBox.check();
+  await invoiceNumbering().locator('.checkbox', { hasText: 'განულდეს' }).getByText('შენახულია ✓').waitFor();
+  check(true, 'settings: yearly reset saved');
 
   // Company B
   await createCompany('შპს ბეტა');
@@ -1142,10 +1148,6 @@ try {
   );
 
   // ---------- Block 9: email and reminders ----------
-  // TEMPORARY (block 9 parked): skipped until nodemailer is installed.
-  const mailReady = await import('nodemailer').then(() => true, () => false);
-  if (!mailReady) console.log('SKIP block 9 checks: nodemailer is not installed yet');
-  if (mailReady) {
   const smtp = await startFakeSmtp({ user: 'billing@alfa.ge', password: 'სწორი პაროლი' });
   try {
     await page.goto(BASE + '/settings');
@@ -1207,7 +1209,7 @@ try {
       (await sendDialog.getByLabel('სათაური').inputValue()) === `ინვოისი ${convertedNumber} — ${(await api('GET', `/companies/${companyId}`)).name}`,
       'send dialog: subject filled from the saved template',
     );
-    check((await sendDialog.getByLabel('ტექსტი').inputValue()).includes('8,496.00 ₾'), 'send dialog: text has the amount');
+    check((await sendDialog.getByLabel('ტექსტი', { exact: true }).inputValue()).includes('8,496.00 ₾'), 'send dialog: text has the amount');
     check(
       (await sendDialog.locator('.email-attachment a').textContent()) === `Invoice_${convertedNumber}_შპს ტოიოტა ცენტრი თეგეტა.pdf`,
       'send dialog: PDF attachment named',
@@ -1217,7 +1219,7 @@ try {
     await sendDialog.getByText('არასწორი მისამართი: wrong').waitFor();
     check(true, 'send dialog: a wrong address is pointed out');
     await sendDialog.getByLabel('მიმღები').fill('buh@toyota.ge');
-    await sendDialog.getByLabel('ტექსტი').fill('გამარჯობა! გიგზავნით ინვოისს. (შეცვლილი ტექსტი)');
+    await sendDialog.getByLabel('ტექსტი', { exact: true }).fill('გამარჯობა! გიგზავნით ინვოისს. (შეცვლილი ტექსტი)');
     await page.screenshot({ path: path.join(shots, 'email-send-dialog.png') });
     await sendDialog.getByRole('button', { name: 'გაგზავნა' }).click();
     await page.getByText('ინვოისი გაიგზავნა: buh@toyota.ge').waitFor({ timeout: 20000 });
@@ -1275,7 +1277,6 @@ try {
     check(smtp.messages.length === 3 && header(smtp.messages[2].raw, 'Subject').startsWith('შეხსენება'), 'reminder: sent and marked in the list');
   } finally {
     await smtp.close();
-  }
   }
 
   // ---------- Block 10: reports and backups ----------
@@ -1337,6 +1338,8 @@ try {
   await backupCard.screenshot({ path: path.join(shots, 'settings-backup.png') });
 
   const victim = (await api('GET', `/companies/${companyId}/invoices`)).find((item) => item.id === convertedId);
+  // The invoice has an act, which has to go first (the act quotes the invoice).
+  await api('DELETE', `/acts/${actId}`);
   await api('DELETE', `/invoices/${convertedId}`);
   check(!(await api('GET', `/companies/${companyId}/invoices`)).some((item) => item.id === convertedId), `backup: invoice ${victim.number} deleted`);
 
@@ -1350,6 +1353,7 @@ try {
     (await api('GET', `/companies/${companyId}/invoices`)).some((item) => item.id === convertedId && item.number === victim.number),
     `backup: after restoring, invoice ${victim.number} is back`,
   );
+  check((await api('GET', `/acts/${actId}`)).id === actId, 'backup: after restoring, its act is back too');
   const safetyListed = await backupCard
     .getByRole('cell', { name: 'აღდგენამდე' })
     .first()
@@ -1357,6 +1361,60 @@ try {
     .then(() => true)
     .catch(() => false);
   check(safetyListed, 'backup: the state before the restore was saved too');
+
+  // ---------- Unsaved edits are not lost silently ----------
+  await page.goto(BASE + '/invoices');
+  await page.getByRole('link', { name: 'ახალი ინვოისი', exact: true }).click();
+  await page.waitForURL(/\/invoices\/new$/);
+  await page.getByLabel('1. დასახელება').fill('შეუნახავი პოზიცია');
+  let question = '';
+  page.once('dialog', (dialog) => {
+    question = dialog.message();
+    void dialog.dismiss();
+  });
+  await page.goBack();
+  await page.waitForTimeout(300);
+  check(question.includes('შეუნახავი ცვლილებები') && page.url().endsWith('/invoices/new'), 'unsaved edits: Back asks first, and "stay" keeps the form');
+  check(
+    (await page.getByLabel('1. დასახელება').inputValue()) === 'შეუნახავი პოზიცია',
+    'unsaved edits: the typed text is still there',
+  );
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'მყიდველები', exact: true }).click();
+  await page.waitForURL(/\/customers$/);
+  check(true, 'unsaved edits: a menu link asks, and "leave" leaves');
+
+  // Switching company would start a new invoice over: it asks too.
+  if ((await api('GET', '/companies')).length < 2) {
+    await api('POST', '/companies', { name: 'შპს მეორე კომპანია' });
+    await api('PUT', '/settings/active-company', { companyId });
+  }
+  await page.reload();
+  await page.getByRole('link', { name: 'ახალი ინვოისი', exact: true }).click();
+  await page.waitForURL(/\/invoices\/new$/);
+  await page.getByLabel('1. დასახელება').fill('შეუნახავი პოზიცია');
+  const companySelect = page.getByLabel('კომპანია', { exact: true });
+  const companyBefore = await companySelect.inputValue();
+  const otherCompany = await companySelect.locator('option').evaluateAll((options, current) => options.map((o) => o.value).find((v) => v !== current), companyBefore);
+  check(Boolean(otherCompany), 'unsaved edits: a second company exists to switch to');
+  {
+    question = '';
+    page.once('dialog', (dialog) => {
+      question = dialog.message();
+      void dialog.dismiss();
+    });
+    await companySelect.selectOption(otherCompany);
+    await page.waitForTimeout(300);
+    check(
+      question.includes('შეუნახავი ცვლილებები') &&
+        (await companySelect.inputValue()) === companyBefore &&
+        (await page.getByLabel('1. დასახელება').inputValue()) === 'შეუნახავი პოზიცია',
+      'unsaved edits: switching company asks, and "stay" keeps the company and the text',
+    );
+  }
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'ინვოისები', exact: true }).click();
+  await page.waitForURL(/\/invoices$/);
 
   check(errors.length === 0, `desktop: no console errors ${errors.join(' | ')}`);
 

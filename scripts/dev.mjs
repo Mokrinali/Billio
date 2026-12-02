@@ -1,9 +1,36 @@
 // Starts the whole app with one command: npm run dev
 import { spawn } from 'node:child_process';
+import net from 'node:net';
 import path from 'node:path';
 import readline from 'node:readline';
 import { billioEnv, binEntry, root } from './env.mjs';
 import { setup } from './setup.mjs';
+
+// Vite needs Node 20.19+ or 22.12+; say so plainly instead of failing with a cryptic error later.
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 12)) {
+  console.error(`Billio-ს სჭირდება Node.js 22.12 ან უფრო ახალი. ახლა დაყენებულია ${process.versions.node}. ჩამოტვირთე: https://nodejs.org`);
+  process.exit(1);
+}
+
+/** True when something already answers on this port (Billio started in another window). */
+function portInUse(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once('error', () => resolve(false));
+  });
+}
+
+// A running server holds Prisma's engine file, and regenerating it would fail with a confusing error.
+const apiPort = Number(process.env.BILLIO_API_PORT ?? process.env.PORT ?? 3001);
+if (await portInUse(apiPort)) {
+  console.error(`Billio უკვე გაშვებულია (პორტი ${apiPort}). გახსენი http://127.0.0.1:5173 ან ჯერ გააჩერე ის ფანჯარა (Ctrl+C).`);
+  process.exit(1);
+}
 
 setup();
 

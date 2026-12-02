@@ -49,7 +49,7 @@
 }
 
 .link-button--small {
-  min-height: 32px;
+  min-height: var(--control-height); /* touch target, like every other control */
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }

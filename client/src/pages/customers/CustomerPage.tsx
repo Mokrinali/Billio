@@ -9,6 +9,7 @@ import { StatusBadge } from '../../components/StatusBadge.tsx';
 import { Table, type TableColumn } from '../../components/Table.tsx';
 import '../invoices/invoices.css';
 import { EmptyState, Page } from '../../layout/Page.tsx';
+import { useLeaveOnCompanySwitch } from '../../useLeaveOnCompanySwitch.ts';
 import { CustomerFormDialog } from './CustomerFormDialog.tsx';
 import './customers.css';
 
@@ -22,13 +23,19 @@ export function CustomerPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  useLeaveOnCompanySwitch('/customers');
+
   useEffect(() => {
+    let cancelled = false;
     setCustomer(null);
     setLoadError(null);
     api
       .get<CustomerDto>(`/customers/${id}`)
-      .then(setCustomer)
-      .catch((e) => setLoadError(errorMessage(e)));
+      .then((loaded) => !cancelled && setCustomer(loaded))
+      .catch((e) => !cancelled && setLoadError(errorMessage(e)));
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   if (loadError) {
@@ -38,7 +45,7 @@ export function CustomerPage() {
           ← მყიდველები
         </Link>
         <Card>
-          <EmptyState title="მყიდველი ვერ მოიძებნა" text={loadError} />
+          <EmptyState title="მყიდველი ვერ ჩაიტვირთა" text={loadError} />
         </Card>
       </Page>
     );

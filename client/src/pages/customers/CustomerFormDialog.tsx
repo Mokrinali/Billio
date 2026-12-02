@@ -82,6 +82,7 @@ export function CustomerFormDialog({ open, companyId, customer, onClose, onSaved
   return (
     <Dialog
       open={open}
+      busy={busy}
       wide
       title={customer ? 'მყიდველის რედაქტირება' : 'ახალი მყიდველი'}
       onSubmit={() => void save(false)}

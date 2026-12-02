@@ -15,16 +15,25 @@ import './layout/layout.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { App } from './App.tsx';
 import { CompanyProvider } from './CompanyContext.tsx';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
+// A data router (not BrowserRouter) so pages can block navigation while they hold unsaved edits.
+// The app keeps its own <Routes>, nested under one catch-all route.
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
       <CompanyProvider>
         <App />
       </CompanyProvider>
-    </BrowserRouter>
+    ),
+  },
+]);
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <RouterProvider router={router} />
   </StrictMode>,
 );

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import logoMark from '../../../logo/billio-mark.svg';
+import { useCompanies } from '../CompanyContext.tsx';
 import { CompanySwitcher } from './CompanySwitcher.tsx';
 
 const NAV_ITEMS = [
@@ -25,6 +26,7 @@ function Brand() {
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
+  const { backupWarning } = useCompanies();
 
   // Close the phone menu after navigating.
   useEffect(() => {
@@ -86,6 +88,12 @@ export function AppLayout() {
       {menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
 
       <main className="app-main">
+        {backupWarning && (
+          <p className="banner banner--error app-warning" role="alert">
+            {backupWarning}{' '}
+            <Link to="/settings">პარამეტრები</Link>
+          </p>
+        )}
         <Outlet />
       </main>
     </div>

@@ -2,6 +2,7 @@
 // the app only lists what needs attention and prepares the text.
 import type { Language } from './constants.ts';
 import { addDaysIso } from './date.ts';
+import { fillPlaceholders } from './documents.ts';
 import { displayStatus, type StatusInput } from './invoiceStatus.ts';
 
 export const EMAIL_KINDS = ['INVOICE', 'REMINDER'] as const;
@@ -85,12 +86,13 @@ export interface EmailTemplateValues {
 }
 
 export function fillEmailTemplate(text: string, values: EmailTemplateValues): string {
-  return text
-    .replaceAll('{მყიდველი}', values.customer)
-    .replaceAll('{ინვოისი}', values.invoiceNumber)
-    .replaceAll('{თანხა}', values.amount)
-    .replaceAll('{ვადა}', values.dueDate || '—')
-    .replaceAll('{გამყიდველი}', values.company);
+  return fillPlaceholders(text, {
+    მყიდველი: values.customer,
+    ინვოისი: values.invoiceNumber,
+    თანხა: values.amount,
+    ვადა: values.dueDate || '—',
+    გამყიდველი: values.company,
+  });
 }
 
 const EMAIL_PATTERN = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/;

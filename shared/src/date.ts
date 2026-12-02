@@ -49,9 +49,14 @@ export function daysBetweenIso(from: string, to: string): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
-/** "10.12.2026" -> Date at local midnight. Returns null for invalid or impossible dates. */
+/**
+ * "10.12.2026" -> Date at local midnight. Returns null for invalid or impossible dates.
+ * Also accepts "/", "-" or "," as separators and 8 bare digits ("10122026"): a phone's number pad
+ * has no dot key.
+ */
 export function parseDate(input: string): Date | null {
-  const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(input.trim());
+  const trimmed = input.trim();
+  const match = /^(\d{1,2})[./,-](\d{1,2})[./,-](\d{4})$/.exec(trimmed) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(trimmed);
   if (!match) return null;
   const day = Number(match[1]);
   const month = Number(match[2]);

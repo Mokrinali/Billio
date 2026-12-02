@@ -40,7 +40,7 @@ describe('parseDate', () => {
     expect(formatDate(parseDate('5.1.2026')!)).toBe('05.01.2026');
   });
 
-  it.each(['', '2026-12-10', '31.02.2026', '00.01.2026', '10.13.2026', '10/12/2026'])(
+  it.each(['', '2026-12-10', '31.02.2026', '00.01.2026', '10.13.2026', '10.12.26', '10..12.2026'])(
     'rejects %j',
     (text) => {
       expect(parseDate(text)).toBeNull();
@@ -60,5 +60,16 @@ describe('daysBetweenIso', () => {
   it('is not affected by daylight saving changes', () => {
     expect(daysBetweenIso('2026-03-28', '2026-03-30')).toBe(2);
     expect(daysBetweenIso('2026-10-24', '2026-10-26')).toBe(2);
+  });
+});
+
+describe('dates typed on a phone number pad', () => {
+  it('accepts other separators and 8 bare digits', async () => {
+    const { displayToIso } = await import('./date.ts');
+    expect(displayToIso('20/12/2026')).toBe('2026-12-20');
+    expect(displayToIso('20-12-2026')).toBe('2026-12-20');
+    expect(displayToIso('20122026')).toBe('2026-12-20');
+    expect(displayToIso('20.13.2026')).toBeNull();
+    expect(displayToIso('2012202')).toBeNull();
   });
 });

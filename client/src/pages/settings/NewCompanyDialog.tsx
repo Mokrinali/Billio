@@ -37,6 +37,7 @@ export function NewCompanyDialog({ open, onClose }: { open: boolean; onClose: ()
   return (
     <Dialog
       open={open}
+      busy={busy}
       title="ახალი კომპანია"
       description="დანარჩენ რეკვიზიტებს შექმნის შემდეგ შეავსებ."
       onSubmit={() => void create()}

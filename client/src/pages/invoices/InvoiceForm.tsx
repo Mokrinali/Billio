@@ -12,7 +12,7 @@ import {
   type QuoteDto,
   type QuoteInput,
 } from '@billio/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
@@ -23,7 +23,8 @@ import { StatusBadge } from '../../components/StatusBadge.tsx';
 import { PaymentsDialog } from './PaymentsDialog.tsx';
 import { EmailHistoryCard, formatDateTime } from './EmailHistoryCard.tsx';
 import { SendEmailDialog } from './SendEmailDialog.tsx';
-import { DateField } from '../../components/DateField.tsx';
+import { DATE_FORMAT_ERROR, DateField } from '../../components/DateField.tsx';
+import { useUnsavedChangesGuard } from '../../useUnsavedChangesGuard.ts';
 import { Field } from '../../components/Field.tsx';
 import { Select } from '../../components/Select.tsx';
 import { TextAreaField } from '../../components/TextAreaField.tsx';
@@ -57,7 +58,8 @@ interface InvoiceFormProps {
   /** A PDF or print requested together with saving; `token` makes each request unique. */
   followUp?: { action: FollowUpAction; token: number };
   onFollowUpDone: () => void;
-  onSaved: (document: InvoiceDto | QuoteDto, status: InvoiceInput['status'], followUp?: FollowUpAction) => void;
+  /** Returns the confirmation to show (e.g. 'ინვოისი შენახულია: № …'). */
+  onSaved: (document: InvoiceDto | QuoteDto, status: InvoiceInput['status'], followUp?: FollowUpAction) => string;
   /** Status or payments changed outside the form (the form's text stays as typed). */
   onInvoiceChanged: (invoice: InvoiceDto) => void;
 }
@@ -103,6 +105,10 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
     if (savedMessage) setBanner({ kind: 'success', text: savedMessage });
   }
 
+  const [invalidDates, setInvalidDates] = useState({ date: false, dueDate: false });
+  const onDateInvalid = useCallback((invalid: boolean) => setInvalidDates((current) => ({ ...current, date: invalid })), []);
+  const onDueDateInvalid = useCallback((invalid: boolean) => setInvalidDates((current) => ({ ...current, dueDate: invalid })), []);
+
   const evaluation = useMemo(() => evaluate(draft), [draft]);
   const lineErrors = draft.items.map((_, index) => ({ ...serverLineErrors[index], ...evaluation.lineErrors[index] }));
 
@@ -144,6 +150,9 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
     setServerLineErrors({});
     const localErrors: FieldErrors = {};
     if (!draft.date) localErrors.date = 'თარიღი სავალდებულოა';
+    // A typo in a date field leaves the previous date in the draft: never save that one silently.
+    if (invalidDates.date) localErrors.date = DATE_FORMAT_ERROR;
+    if (invalidDates.dueDate) localErrors.dueDate = DATE_FORMAT_ERROR;
     if (status === 'SENT' && !draft.customerId) localErrors.customerId = 'აირჩიე მყიდველი სიიდან ან დაამატე ახალი';
     if (status === 'SENT' && evaluation.inputs.length === 0) localErrors.items = 'დაამატე ერთი პოზიცია მაინც';
     if (draft.number !== null && draft.number.trim() === '') localErrors.number = 'ნომერი ცარიელია';
@@ -163,7 +172,9 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
         ? await api.put<InvoiceDto | QuoteDto>(`/${basePath}/${savedDoc.id}`, body)
         : await api.post<InvoiceDto | QuoteDto>(`/companies/${company.id}/${basePath}`, body);
       setFieldErrors({});
-      onSaved(saved, status, followUp);
+      const message = onSaved(saved, status, followUp);
+      // Saving the document already on screen does not remount the form: show the confirmation here.
+      if (savedDoc && savedDoc.id === saved.id && !followUp) setBanner({ kind: 'success', text: message });
     } catch (e) {
       const field = e instanceof ApiError ? e.field : undefined;
       const match = field ? /^items\.(\d+)\.(\w+)$/.exec(field) : null;
@@ -182,6 +193,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
   // ---------- PDF and printing ----------
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.draft);
+  useUnsavedChangesGuard(dirty && saving === null);
 
   const runDocumentAction = async (action: FollowUpAction, documentId: number) => {
     if (action === 'email') {
@@ -227,12 +239,19 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
 
   const createAct = async () => {
     if (!invoice) return;
+    // The act quotes the saved invoice, and an invoice with an act can no longer be changed:
+    // unsaved edits would be lost (or the user would be stuck between the two). Save first.
+    if (dirty) {
+      setBanner({ kind: 'error', text: 'ინვოისზე შეუნახავი ცვლილებებია. ჯერ შეინახე, შემდეგ შექმენი აქტი.' });
+      return;
+    }
     setDocumentBusy('pdf');
     try {
       const act = await api.post<ActDto>(`/invoices/${invoice.id}/act`, {});
       navigate(`/acts/${act.id}`, { state: { saved: `აქტი შეიქმნა: № ${act.number}` } });
     } catch (e) {
       setBanner({ kind: 'error', text: errorMessage(e) });
+    } finally {
       setDocumentBusy(null);
     }
   };
@@ -358,6 +377,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
                 badge={savedDoc ? undefined : 'ავტო'}
                 value={draft.date}
                 onChange={(date) => set({ date })}
+                onInvalidChange={onDateInvalid}
                 hint="დღევანდელი, შეცვლა შესაძლებელია"
                 error={fieldErrors.date}
               />
@@ -366,6 +386,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
                 value={draft.dueDate}
                 optional
                 onChange={(dueDate) => set({ dueDate })}
+                onInvalidChange={onDueDateInvalid}
                 hint="არასავალდებულო"
                 error={fieldErrors.dueDate}
               />
@@ -520,6 +541,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
             discountType={draft.discountType}
             discount={draft.discount}
             discountError={evaluation.discountError}
+            totalError={evaluation.totalError}
             onDiscountChange={(changes) => set(changes)}
           />
           <InvoicePreview

@@ -71,15 +71,18 @@ export function ImportDialog({ open, companyId, onClose, onImported }: ImportDia
 
   // Preview (dry run) whenever the column mapping changes.
   useEffect(() => {
-    if (!sheet || missing.length > 0) {
-      setPreview(null);
-      return;
-    }
+    // The old preview belongs to the old mapping: never import with numbers the user has not seen.
+    setPreview(null);
+    if (!sheet || missing.length > 0) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       api
         .post<ProductImportResult>(`/companies/${companyId}/products/import`, { rows: buildRows(), dryRun: true })
-        .then((result) => !cancelled && setPreview(result))
+        .then((result) => {
+          if (cancelled) return;
+          setPreview(result);
+          setError(null);
+        })
         .catch((e) => !cancelled && setError(errorMessage(e)));
     }, 200);
     return () => {
@@ -159,7 +162,7 @@ export function ImportDialog({ open, companyId, onClose, onImported }: ImportDia
   }
 
   return (
-    <Dialog open={open} wide title="იმპორტი Excel-იდან" onClose={onClose} actions={actions}>
+    <Dialog open={open} wide busy={busy} title="იმპორტი Excel-იდან" onClose={onClose} actions={actions}>
       {done ? (
         <div className="import-done" role="status">
           <p className="import-done__title">იმპორტი დასრულდა</p>

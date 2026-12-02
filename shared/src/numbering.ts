@@ -16,7 +16,7 @@ export const NUMBERING_LIMITS = {
   maxNumber: 999_999_999,
 } as const;
 
-/** Written in the prefix, replaced by the document's year: "INV-{YYYY}-" -> "INV-2026-". */
+/** Written in the prefix, replaced by the current year when the number is given: "INV-{YYYY}-" -> "INV-2026-". */
 export const YEAR_PLACEHOLDER = '{YYYY}';
 
 /** "INV-", 7, 4 -> "INV-0007". Numbers longer than `digits` are not cut. */

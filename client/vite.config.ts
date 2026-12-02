@@ -13,7 +13,9 @@ export default defineConfig({
     port: clientPort,
     strictPort: true,
     proxy: {
-      '/api': `http://127.0.0.1:${apiPort}`,
+      // changeOrigin: false keeps the browser's Host (127.0.0.1:5173). The API checks that a change
+      // comes from the page it was sent to (Origin host = Host), see server/src/localOnly.ts.
+      '/api': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: false },
     },
   },
 });

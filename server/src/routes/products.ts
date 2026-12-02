@@ -54,7 +54,7 @@ const fields = {
     .number('ფასი უნდა იყოს რიცხვი')
     .int('ფასი არასწორია')
     .min(0, 'ფასი არ შეიძლება იყოს უარყოფითი')
-    .max(PRODUCT_LIMITS.maxPrice, 'ფასი ძალიან დიდია'),
+    .max(PRODUCT_LIMITS.maxPrice, 'ფასი ძალიან დიდია: მაქსიმუმ 21,474,836.47'),
   currency: z.enum(CURRENCIES, 'უცნობი ვალუტა'),
   vatMode: z.enum(VAT_MODES, 'უცნობი დღგ-ს რეჟიმი'),
   note: z.string().trim().max(PRODUCT_LIMITS.noteMaxLength, `მაქსიმუმ ${PRODUCT_LIMITS.noteMaxLength} სიმბოლო`),

@@ -16,13 +16,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { header, mimeParts, startFakeSmtp, type FakeSmtp } from '../../scripts/fake-smtp.mjs';
 import { prisma } from './db.ts';
 import { closePdfBrowser } from './document/pdf.ts';
-import { mailErrorMessage, mailerAvailable } from './services/mailer.ts';
+import { mailErrorMessage } from './services/mailer.ts';
 import { decryptSecret, encryptSecret } from './services/secret.ts';
 import { useTestApi } from './test/helpers.ts';
 
 const { call } = useTestApi();
-// TEMPORARY (block 9 parked): sending needs nodemailer, which is not installed yet.
-const canSend = await mailerAvailable();
 const today = toIsoDate(new Date());
 const ACCOUNT = { user: 'billing@gravita.ge', password: 'სწორი პაროლი 123' };
 
@@ -148,7 +146,7 @@ describe('secret encryption', () => {
   });
 });
 
-describe.skipIf(!canSend)('test email', () => {
+describe('test email', () => {
   it('arrives at the given address from the company account', async () => {
     const before = smtp.messages.length;
     const response = await call('POST', `/companies/${companyId}/smtp/test`, { to: 'me@gravita.ge' });
@@ -157,7 +155,7 @@ describe.skipIf(!canSend)('test email', () => {
     expect(message.from).toBe(ACCOUNT.user);
     expect(message.to).toEqual(['me@gravita.ge']);
     expect(header(message.raw, 'Subject')).toBe('Billio: სატესტო მეილი');
-    expect(header(message.raw, 'From')).toContain('სხვა სახელი');
+    expect(header(message.raw, 'From')).toBe('გრავიტა ბუღალტერია <billing@gravita.ge>');
     const text = mimeParts(message.raw).find((part) => part.contentType === 'text/plain')!.body.toString('utf8');
     expect(text).toContain('ეს სატესტო მეილია Billio-დან');
   });
@@ -266,7 +264,7 @@ describe('preparing an email', () => {
   });
 });
 
-describe.skipIf(!canSend)('sending an invoice', () => {
+describe('sending an invoice', () => {
   it('sends the edited text with the PDF, marks a draft as sent and logs it', async () => {
     const invoice = await createInvoice({ status: 'DRAFT' });
     expect(invoice.sentAt).toBeNull();
@@ -286,8 +284,9 @@ describe.skipIf(!canSend)('sending an invoice', () => {
     expect(message.to).toEqual(['buh@alfa.ge', 'director@alfa.ge']);
     expect(header(message.raw, 'Subject')).toBe(`ინვოისი № ${invoice.number} — შეცვლილი`);
     const parts = mimeParts(message.raw);
-    expect(parts.find((part) => part.contentType === 'text/plain')!.body.toString('utf8')).toBe(
-      'გამარჯობა!\nგიგზავნით ინვოისს.\n.\nწერტილიანი ხაზიც გადის.'.replace(/\n/g, '\r\n'),
+    // Line endings depend on the transfer encoding; the text itself, including a line with only a dot, must survive.
+    expect(parts.find((part) => part.contentType === 'text/plain')!.body.toString('utf8').replace(/\r\n/g, '\n')).toBe(
+      'გამარჯობა!\nგიგზავნით ინვოისს.\n.\nწერტილიანი ხაზიც გადის.',
     );
     const pdf = parts.find((part) => part.contentType === 'application/pdf')!;
     expect(pdf.filename).toBe(`Invoice_${invoice.number}_შპს ალფა.pdf`);
@@ -366,7 +365,7 @@ describe('reminders', () => {
     expect(lists.overdue.find((item) => item.id === overdue.id)).toMatchObject({ displayStatus: 'OVERDUE', remaining: 72000, lastReminderAt: null });
   });
 
-  it.skipIf(!canSend)('a reminder is sent only on request, keeps the status and shows in the list', async () => {
+  it('a reminder is sent only on request, keeps the status and shows in the list', async () => {
     const overdue = await createInvoice({ date: addDaysIso(today, -20), dueDate: addDaysIso(today, -1) });
     const draft = (await call<EmailDraftDto>('GET', `/invoices/${overdue.id}/email-draft?kind=REMINDER`)).body;
     const response = await call<InvoiceDto>('POST', `/invoices/${overdue.id}/email`, { kind: 'REMINDER', to: draft.to, subject: draft.subject, body: draft.body });

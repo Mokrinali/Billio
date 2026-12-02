@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { toIsoDate, type BackupFileDto, type BackupStateDto, type CompanyDto, type CustomerDto, type InvoiceDto, type InvoiceListItem, type RestoreResultDto } from '@billio/shared';
+import { PrismaClient } from '@prisma/client';
 import JSZip from 'jszip';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from './db.ts';
-import { uploadsDir } from './paths.ts';
+import { dataDir, uploadsDir } from './paths.ts';
 import { AUTO_BACKUPS_KEPT, defaultBackupDir, runAutoBackupIfDue } from './services/backup.ts';
 import { useTestApi } from './test/helpers.ts';
 
@@ -20,6 +21,23 @@ beforeAll(async () => {
   companyId = (await call<CompanyDto>('POST', '/companies', { name: 'შპს გრავიტა' })).body.id;
   customer = (await call<CustomerDto>('POST', `/companies/${companyId}/customers`, { name: 'შპს ალფა', taxId: '405006461' })).body;
 });
+
+/** A fresh backup whose database was changed by `edit`, zipped again. */
+async function editBackupDatabase(edit: (client: PrismaClient) => Promise<void>): Promise<Uint8Array> {
+  const backup = (await call<BackupFileDto>('POST', '/backups')).body;
+  const zip = await JSZip.loadAsync(fs.readFileSync(path.join(defaultBackupDir(), backup.name)));
+  const file = path.join(dataDir(), `edit-${Date.now()}.db`);
+  fs.writeFileSync(file, await zip.file('billio.db')!.async('nodebuffer'));
+  const client = new PrismaClient({ datasourceUrl: `file:${file.replace(/\\/g, '/')}` });
+  try {
+    await edit(client);
+  } finally {
+    await client.$disconnect();
+  }
+  zip.file('billio.db', fs.readFileSync(file));
+  fs.rmSync(file, { force: true });
+  return zip.generateAsync({ type: 'uint8array' });
+}
 
 async function createInvoice() {
   const response = await call<InvoiceDto>('POST', `/companies/${companyId}/invoices`, {
@@ -116,14 +134,42 @@ describe('backup and restore (the block check)', () => {
     damaged.file('billio.db', 'SQLite format 3\0 but not really');
     expect((await call('POST', '/backups/restore', await damaged.generateAsync({ type: 'uint8array' }))).status).toBe(400);
 
-    const newer = new JSZip();
-    newer.file('manifest.json', JSON.stringify({ app: 'billio', format: 1, kind: 'manual', createdAt: '', migrations: ['29990101000000_future'] }));
-    newer.file('billio.db', 'SQLite format 3\0');
-    const newerResponse = await call<{ error: string }>('POST', '/backups/restore', await newer.generateAsync({ type: 'uint8array' }));
+    // A real backup whose database has a migration this version does not know. The manifest is
+    // left as it was: the database itself decides.
+    const newer = await editBackupDatabase(async (client) => {
+      await client.$executeRawUnsafe(
+        "INSERT INTO _prisma_migrations (id, checksum, migration_name, finished_at, applied_steps_count) VALUES ('future', 'x', '29990101000000_future', CURRENT_TIMESTAMP, 1)",
+      );
+    });
+    const newerResponse = await call<{ error: string }>('POST', '/backups/restore', newer);
     expect(newerResponse.status).toBe(409);
     expect(newerResponse.body.error).toContain('უფრო ახალი ვერსიით');
 
     expect(await invoiceNumbers()).toEqual(before);
+  });
+
+  it('refuses a backup whose database is damaged inside, and the app keeps working', async () => {
+    const before = await invoiceNumbers();
+    const backup = (await call<BackupFileDto>('POST', '/backups')).body;
+    const zip = await JSZip.loadAsync(fs.readFileSync(path.join(defaultBackupDir(), backup.name)));
+    const database = await zip.file('billio.db')!.async('nodebuffer');
+    // The header page stays valid, everything after it is zeroed: it passes a header check only.
+    const pageSize = database.readUInt16BE(16);
+    database.fill(0, pageSize);
+    zip.file('billio.db', database);
+    const response = await call<{ error: string }>('POST', '/backups/restore', await zip.generateAsync({ type: 'uint8array' }));
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain('Billio-ს ასლი არ არის');
+    expect(await invoiceNumbers()).toEqual(before);
+    expect((await call('GET', '/backups')).status).toBe(200);
+  });
+
+  it('refuses a backup whose database lacks Billio tables', async () => {
+    const broken = await editBackupDatabase(async (client) => {
+      await client.$executeRawUnsafe('DROP TABLE "InvoiceItem"');
+      await client.$executeRawUnsafe('DROP TABLE "Invoice"');
+    });
+    expect((await call('POST', '/backups/restore', broken)).status).toBe(400);
   });
 
   it('a path that tries to leave the uploads folder lands nowhere outside it', async () => {

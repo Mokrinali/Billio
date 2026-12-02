@@ -215,10 +215,17 @@ quotesRouter.post('/quotes/:id/convert', async (req, res) => {
         discountValue: item.discountValue,
       })),
   };
-  const { data, items } = await prepare(quote.companyId, body, { vatRateBp: quote.vatRateBp, customerId: quote.customerId });
+  // The quote's bank details come along even if that account was deleted since.
+  const { data, items } = await prepare(quote.companyId, body, quote);
 
   const invoice = await prisma.$transaction(async (tx) => {
     const number = await numberForNew(tx, quote.companyId, 'INVOICE', null, quoteTaken);
+    // Checked again here, after the number reservation took the write lock: two clicks at once
+    // must not create two invoices.
+    const already = await tx.invoice.findFirst({ where: { quoteId: quote.id, deletedAt: null }, select: { id: true, number: true } });
+    if (already) {
+      throw new HttpError(409, `ამ წინადადებიდან უკვე შექმნილია ინვოისი № ${already.number}`, undefined, { invoice: already });
+    }
     return tx.invoice.create({
       data: { ...data, vatRateBp: quote.vatRateBp, companyId: quote.companyId, number, quoteId: quote.id, items: { create: items } },
       include: invoiceInclude,

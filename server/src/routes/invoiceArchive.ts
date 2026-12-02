@@ -23,7 +23,7 @@ import { prisma } from '../db.ts';
 import { attachmentName, toBuffer, XLSX_MIME } from '../excel.ts';
 import { HttpError, idParam, notFound, parse } from '../http.ts';
 import { getCompanyOr404 } from '../services/companies.ts';
-import { dayToDate, invoiceInclude, isoDay, todayIso, toInvoiceDto } from './invoices.ts';
+import { dayToDate, ensureNoLiveAct, invoiceInclude, isoDay, todayIso, toInvoiceDto } from './invoices.ts';
 
 export const invoiceArchiveRouter = Router();
 
@@ -196,7 +196,13 @@ invoiceArchiveRouter.patch('/invoices/:id/status', async (req, res) => {
   if (status === 'DRAFT' && paid > 0) {
     throw new HttpError(409, 'ინვოისს აქვს ჩანიშნული გადახდა, ამიტომ მონახაზად ვერ დაბრუნდება.');
   }
-  if (status !== 'DRAFT' && invoice.status === 'DRAFT' && (!invoice.customerId || invoice.total === 0)) {
+  if (status === 'DRAFT') await ensureNoLiveAct(invoice.id, 'მონახაზად დასაბრუნებლად');
+  // The same rules as saving a finished invoice: a buyer, a total above 0, every line with a quantity.
+  if (
+    status !== 'DRAFT' &&
+    invoice.status === 'DRAFT' &&
+    (!invoice.customerId || invoice.total === 0 || invoice.items.length === 0 || invoice.items.some((item) => item.quantity === 0))
+  ) {
     throw new HttpError(409, 'მონახაზი ჯერ არ არის დასრულებული: გახსენი, შეავსე მყიდველი და პოზიციები და შეინახე.');
   }
   if (status === 'SENT' && invoice.total > 0 && paid >= invoice.total) {
@@ -210,6 +216,7 @@ invoiceArchiveRouter.patch('/invoices/:id/status', async (req, res) => {
 /** Deleting keeps the record (hidden), so its number is never given to another invoice. */
 invoiceArchiveRouter.delete('/invoices/:id', async (req, res) => {
   const invoice = await liveInvoice(idParam(req.params.id));
+  await ensureNoLiveAct(invoice.id, 'წასაშლელად');
   await prisma.invoice.update({ where: { id: invoice.id }, data: { deletedAt: new Date() } });
   res.status(204).end();
 });
@@ -241,16 +248,18 @@ invoiceArchiveRouter.post('/invoices/:id/payments', async (req, res) => {
   if (invoice.status === 'DRAFT') {
     throw new HttpError(409, 'მონახაზზე გადახდა ვერ ჩაინიშნება. ჯერ შეინახე ინვოისი.');
   }
-  const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
-  const remaining = invoice.total - paid;
-  if (body.amount > remaining) {
-    throw new HttpError(400, `თანხა აღემატება დარჩენილს (${(remaining / 100).toFixed(2)})`, 'amount');
-  }
-
   await prisma.$transaction(async (tx) => {
+    // A write first takes the database's write lock, so the sum read next cannot change under us:
+    // two payments sent at once must not together exceed the invoice.
+    const current = await tx.invoice.update({ where: { id: invoice.id }, data: { updatedAt: new Date() }, select: { total: true } });
+    const paid = (await tx.payment.aggregate({ where: { invoiceId: invoice.id }, _sum: { amount: true } }))._sum.amount ?? 0;
+    const remaining = current.total - paid;
+    if (body.amount > remaining) {
+      throw new HttpError(400, `თანხა აღემატება დარჩენილს (${(remaining / 100).toFixed(2)})`, 'amount');
+    }
     await tx.payment.create({ data: { invoiceId: invoice.id, date: dayToDate(body.date), amount: body.amount, note: body.note } });
     // Fully paid: the invoice becomes paid.
-    if (paid + body.amount >= invoice.total) await tx.invoice.update({ where: { id: invoice.id }, data: { status: 'PAID' } });
+    if (paid + body.amount >= current.total) await tx.invoice.update({ where: { id: invoice.id }, data: { status: 'PAID' } });
   });
   res.status(201).json(toInvoiceDto(await liveInvoice(invoice.id)));
 });
@@ -259,12 +268,14 @@ invoiceArchiveRouter.delete('/payments/:id', async (req, res) => {
   const payment = await prisma.payment.findUnique({ where: { id: idParam(req.params.id) } });
   if (!payment) throw notFound('გადახდა');
   const invoice = await liveInvoice(payment.invoiceId);
-  const paidAfter = invoice.payments.reduce((sum, p) => sum + p.amount, 0) - payment.amount;
+  const paidBefore = invoice.payments.reduce((sum, p) => sum + p.amount, 0);
+  const paidAfter = paidBefore - payment.amount;
 
   await prisma.$transaction(async (tx) => {
     await tx.payment.delete({ where: { id: payment.id } });
-    // No longer covered by payments: back to unpaid (it may show as overdue again).
-    if (invoice.status === 'PAID' && paidAfter < invoice.total) {
+    // Paid because the payments covered it, and now they no longer do: back to unpaid (it may show
+    // as overdue again). An invoice marked paid by hand, with only part paid, stays as the user set it.
+    if (invoice.status === 'PAID' && paidBefore >= invoice.total && paidAfter < invoice.total) {
       await tx.invoice.update({ where: { id: invoice.id }, data: { status: 'SENT' } });
     }
   });

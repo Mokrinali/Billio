@@ -27,6 +27,8 @@ export function AutoSaveField({ label, value, onSave, hint, onDraftChange, ...re
     const next = draft.trim();
     if (next === value) {
       if (draft !== value) setDraft(value);
+      // Back to what is saved: an error about a different value no longer applies.
+      save.reset();
       return;
     }
     await save.run(() => onSave(next));

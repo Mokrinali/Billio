@@ -177,3 +177,11 @@ describe('periods', () => {
     expect(reportPeriodError('2026-01-01', '2026-12-31')).toBeNull();
   });
 });
+
+describe('chart scale for very small totals', () => {
+  it('has no repeated ticks', async () => {
+    const { niceScale } = await import('./reports.ts');
+    const { ticks } = niceScale(1);
+    expect(new Set(ticks).size).toBe(ticks.length);
+  });
+});

@@ -42,10 +42,19 @@ export interface ActTemplateValues {
 /** Fills the act template; an empty template uses the default one. */
 export function fillActTemplate(template: string, values: ActTemplateValues): string {
   const text = template.trim() === '' ? DEFAULT_ACT_TEMPLATE : template;
-  return text
-    .replaceAll('{გამყიდველი}', values.seller)
-    .replaceAll('{მყიდველი}', values.buyer)
-    .replaceAll('{ინვოისი}', values.invoiceNumber)
-    .replaceAll('{ინვოისის_თარიღი}', values.invoiceDate)
-    .replaceAll('{თანხა}', values.total);
+  return fillPlaceholders(text, {
+    გამყიდველი: values.seller,
+    მყიდველი: values.buyer,
+    ინვოისი: values.invoiceNumber,
+    ინვოისის_თარიღი: values.invoiceDate,
+    თანხა: values.total,
+  });
+}
+
+/**
+ * Replaces {name} placeholders in one pass. Values are inserted literally: a "$" in a name stays
+ * as typed, and a value that itself contains "{ინვოისი}" is not replaced again.
+ */
+export function fillPlaceholders(text: string, values: Record<string, string>): string {
+  return text.replace(/\{([^{}\s]+)\}/g, (match, name: string) => (Object.hasOwn(values, name) ? values[name]! : match));
 }

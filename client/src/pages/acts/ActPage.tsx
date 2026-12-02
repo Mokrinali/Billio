@@ -6,6 +6,7 @@ import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { EmptyState, Page } from '../../layout/Page.tsx';
+import { useLeaveOnCompanySwitch } from '../../useLeaveOnCompanySwitch.ts';
 import '../customers/customers.css';
 import { downloadPdf, printDocument } from '../invoices/invoiceFiles.ts';
 import '../invoices/invoices.css';
@@ -24,18 +25,29 @@ export function ActPage() {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  useLeaveOnCompanySwitch('/invoices');
+
+  // Shown once: a reload or the Back button must not announce "created" again.
   useEffect(() => {
+    if ((location.state as { saved?: string } | null)?.saved) navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
+
+  useEffect(() => {
+    let cancelled = false;
     api
       .get<ActDto>(`/acts/${id}`)
-      .then(setAct)
-      .catch((e) => setLoadError(errorMessage(e)));
+      .then((loaded) => !cancelled && setAct(loaded))
+      .catch((e) => !cancelled && setLoadError(errorMessage(e)));
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   if (loadError) {
     return (
       <Page title="მიღება-ჩაბარების აქტი">
         <Card>
-          <EmptyState title="აქტი ვერ მოიძებნა" text={loadError} />
+          <EmptyState title="აქტი ვერ ჩაიტვირთა" text={loadError} />
         </Card>
       </Page>
     );

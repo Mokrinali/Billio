@@ -5,11 +5,17 @@ import {
   LANGUAGES,
   MAX_IMAGE_BYTES,
   NUMBERING_LIMITS,
+  normalizeTaxId,
+  taxIdError,
   VAT_MODES,
   DOC_TYPES,
+  effectiveNextNumber,
+  YEAR_PLACEHOLDER,
+  type DocType,
   type ImageKind,
+  type NumberingDto,
 } from '@billio/shared';
-import { sequenceFor } from '../services/numbering.ts';
+import { peekNumber, sequenceFor } from '../services/numbering.ts';
 import { encryptSecret } from '../services/secret.ts';
 import express, { Router } from 'express';
 import { z } from 'zod';
@@ -35,7 +41,14 @@ const nameSchema = z.string().trim().min(1, 'სახელი სავალ�
 const companyPatchSchema = z
   .object({
     name: nameSchema,
-    taxId: text(20),
+    // Empty is allowed while the company is being set up; otherwise the same rule as for customers.
+    taxId: z
+      .string()
+      .transform(normalizeTaxId)
+      .superRefine((value, ctx) => {
+        const message = value === '' ? null : taxIdError(value);
+        if (message) ctx.addIssue({ code: 'custom', message });
+      }),
     address: text(300),
     phone: text(50),
     website: text(200),
@@ -190,23 +203,46 @@ companiesRouter.delete('/companies/:id/images/:kind', async (req, res) => {
 
 // Numbering: invoices by default, ?doc=QUOTE or ?doc=ACT for the other documents
 
-async function sequenceOf(companyId: number, doc: unknown) {
-  await getCompanyOr404(companyId);
-  const docType = parse(z.enum(DOC_TYPES, 'უცნობი დოკუმენტი').default('INVOICE'), doc);
-  return prisma.$transaction((tx) => sequenceFor(tx, companyId, docType));
+function docTypeOf(doc: unknown): DocType {
+  return parse(z.enum(DOC_TYPES, 'უცნობი დოკუმენტი').default('INVOICE'), doc);
+}
+
+/** The settings plus the number the next document will really get (numbers typed by hand are skipped). */
+async function numberingResponse(companyId: number, docType: DocType): Promise<NumberingDto> {
+  return prisma.$transaction(async (tx) => {
+    const sequence = await sequenceFor(tx, companyId, docType);
+    return toNumberingDto(sequence, await peekNumber(tx, companyId, docType));
+  });
 }
 
 companiesRouter.get('/companies/:id/numbering', async (req, res) => {
-  res.json(toNumberingDto(await sequenceOf(idParam(req.params.id), req.query.doc)));
+  const companyId = idParam(req.params.id);
+  await getCompanyOr404(companyId);
+  res.json(await numberingResponse(companyId, docTypeOf(req.query.doc)));
 });
 
 companiesRouter.patch('/companies/:id/numbering', async (req, res) => {
-  const sequence = await sequenceOf(idParam(req.params.id), req.query.doc);
+  const companyId = idParam(req.params.id);
+  await getCompanyOr404(companyId);
+  const docType = docTypeOf(req.query.doc);
+  const sequence = await prisma.$transaction((tx) => sequenceFor(tx, companyId, docType));
   const patch = parse(numberingPatchSchema, req.body);
-  const updated = await prisma.numberSequence.update({
+
+  const result = { ...sequence, ...patch };
+  if (result.yearlyReset && !result.prefix.includes(YEAR_PLACEHOLDER)) {
+    throw new HttpError(
+      400,
+      `წლიური განულებისთვის პრეფიქსში ჩაწერე ${YEAR_PLACEHOLDER}, მაგ. INV-${YEAR_PLACEHOLDER}-. სხვაგვარად ახალი წლის ნომრები წინა წლისას დაემთხვევა.`,
+      patch.yearlyReset !== undefined ? 'yearlyReset' : 'prefix',
+    );
+  }
+  const year = new Date().getFullYear();
+  // A reset that is due (a new year has begun) must not be lost because another setting changed.
+  const resetDue = effectiveNextNumber(sequence, year) !== sequence.nextNumber && patch.nextNumber === undefined;
+  await prisma.numberSequence.update({
     where: { id: sequence.id },
     // Any manual change counts as "set this year", so a yearly reset happens only when the year changes.
-    data: { ...patch, lastResetYear: new Date().getFullYear() },
+    data: { ...patch, ...(resetDue ? { nextNumber: 1 } : {}), lastResetYear: year },
   });
-  res.json(toNumberingDto(updated));
+  res.json(await numberingResponse(companyId, docType));
 });

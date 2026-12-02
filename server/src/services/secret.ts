@@ -10,6 +10,11 @@ const KEY_FILE = 'secret.key';
 
 let cached: { dir: string; key: Buffer } | null = null;
 
+/** Forget the cached key, e.g. after a restore replaced the key file. */
+export function resetSecretCache(): void {
+  cached = null;
+}
+
 function key(): Buffer {
   const dir = dataDir();
   if (cached?.dir === dir) return cached.key;

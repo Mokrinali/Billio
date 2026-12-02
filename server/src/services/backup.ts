@@ -1,14 +1,19 @@
 // Backups: one .zip with the database, the uploaded images (logos, signatures, stamps) and the
 // key that decrypts saved mail passwords. Restoring replaces all of them.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BackupFileDto, BackupKind } from '@billio/shared';
+import { PrismaClient } from '@prisma/client';
 import JSZip from 'jszip';
 import { binEntry } from '../../../scripts/env.mjs';
 import { prisma } from '../db.ts';
+import type { Response } from 'express';
 import { HttpError } from '../http.ts';
+import { asBackgroundJob, waitForIdle } from '../inflight.ts';
 import { dataDir, projectRoot, uploadsDir } from '../paths.ts';
+import { resetSecretCache } from './secret.ts';
 
 const FORMAT = 1;
 const SECRET_FILE = 'secret.key';
@@ -32,7 +37,8 @@ export function defaultBackupDir(): string {
 }
 
 export async function backupDir(): Promise<string> {
-  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } });
+  // A damaged database must not stop a restore from a file: fall back to the default folder.
+  const settings = await prisma.appSettings.findUnique({ where: { id: 1 } }).catch(() => null);
   return settings?.backupDir || defaultBackupDir();
 }
 
@@ -81,7 +87,9 @@ export function isBackupFileName(name: string): boolean {
 
 export async function listBackups(): Promise<BackupFileDto[]> {
   const dir = await backupDir();
-  if (!fs.existsSync(dir)) return [];
+  // Missing, or something other than a folder (e.g. an unplugged drive letter now used by a file):
+  // the list is empty and the warning explains, the page itself must keep working.
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return [];
   const files: BackupFileDto[] = [];
   for (const name of fs.readdirSync(dir)) {
     const match = FILE_PATTERN.exec(name);
@@ -122,7 +130,8 @@ export async function createBackup(kind: BackupKind, now = new Date()): Promise<
   }
 
   // VACUUM INTO makes a consistent copy even while the app is using the database.
-  const snapshot = path.join(dataDir(), `.backup-${process.pid}-${Date.now()}.db`);
+  // Random part: two backups started in the same millisecond must not share the file.
+  const snapshot = path.join(dataDir(), `.backup-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}.db`);
   await prisma.$executeRawUnsafe(`VACUUM INTO '${snapshot.replace(/'/g, "''")}'`);
   try {
     const zip = new JSZip();
@@ -136,9 +145,14 @@ export async function createBackup(kind: BackupKind, now = new Date()): Promise<
 
     let name = `Billio-${kind}-${stamp(now)}.zip`;
     for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `Billio-${kind}-${stamp(now)}-${n}.zip`;
+    // Written under a temporary name and renamed when complete: a full disk or an unplugged drive
+    // must not leave a cut-off file that looks like a real backup (and pushes good ones out).
+    const part = path.join(dir, `${name}.part`);
     try {
-      fs.writeFileSync(path.join(dir, name), data);
+      fs.writeFileSync(part, data);
+      fs.renameSync(part, path.join(dir, name));
     } catch {
+      fs.rmSync(part, { force: true });
       throw new HttpError(400, `ასლი ვერ ჩაიწერა საქაღალდეში „${dir}“.`);
     }
     return { name, kind, createdAt: localDateTime(now), size: data.length };
@@ -166,12 +180,29 @@ export async function runAutoBackupIfDue(now = new Date()): Promise<BackupFileDt
   return file;
 }
 
+let autoBackupFailure: string | null = null;
+
+/** Why the last automatic backup failed, until one succeeds again. Shown in the app. */
+export function autoBackupWarning(): string | null {
+  return autoBackupFailure;
+}
+
+/** Runs the automatic backup if due and remembers a failure so the user is told about it. */
+export async function autoBackupTick(now = new Date()): Promise<void> {
+  if (restoring) return;
+  try {
+    await asBackgroundJob(() => runAutoBackupIfDue(now));
+    autoBackupFailure = null;
+  } catch (error) {
+    console.error('Automatic backup failed:', error);
+    const reason = error instanceof HttpError ? ` ${error.message.replace(/ შეამოწმე ასლების საქაღალდე\.$/, '')}` : '';
+    autoBackupFailure = `ავტომატური სარეზერვო ასლი ვერ შეიქმნა.${reason} შეამოწმე ასლების საქაღალდე: პარამეტრები → სარეზერვო ასლი.`;
+  }
+}
+
 /** Checks once at start and then every hour (the app may run for days). */
 export function startAutoBackups(): void {
-  const tick = () => {
-    if (restoring) return;
-    runAutoBackupIfDue().catch((error: unknown) => console.error('Automatic backup failed:', error));
-  };
+  const tick = () => void autoBackupTick();
   tick();
   setInterval(tick, 60 * 60 * 1000).unref();
 }
@@ -202,29 +233,80 @@ function looksLikeSqlite(data: Buffer): boolean {
   return pageSize >= 512 && (pageSize & (pageSize - 1)) === 0 && data.length % pageSize === 0;
 }
 
+const TOO_NEW = 'ასლი შექმნილია Billio-ს უფრო ახალი ვერსიით. ჯერ განაახლე პროგრამა.';
+const REQUIRED_TABLES = ['_prisma_migrations', 'Company', 'Invoice', 'Customer', 'Product', 'AppSettings'];
+
+/**
+ * Opens the backup's database from a temporary file before anything is replaced: it must be
+ * readable end to end and have Billio's tables. Returns the migrations really applied in it
+ * (the manifest is only a label and could be wrong).
+ */
+async function inspectDatabase(database: Buffer): Promise<string[]> {
+  const file = path.join(dataDir(), `.restore-check-${process.pid}-${randomBytes(4).toString('hex')}.db`);
+  fs.mkdirSync(dataDir(), { recursive: true });
+  fs.writeFileSync(file, database);
+  const client = new PrismaClient({ datasourceUrl: `file:${file.replace(/\\/g, '/')}` });
+  try {
+    const check = await client.$queryRawUnsafe<{ integrity_check: string }[]>('PRAGMA integrity_check');
+    if (check.length !== 1 || check[0]?.integrity_check !== 'ok') throw new HttpError(400, NOT_A_BACKUP);
+    const tables = new Set(
+      (await client.$queryRawUnsafe<{ name: string }[]>("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name),
+    );
+    if (REQUIRED_TABLES.some((table) => !tables.has(table))) throw new HttpError(400, NOT_A_BACKUP);
+    const rows = await client.$queryRawUnsafe<{ migration_name: string }[]>(
+      'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name',
+    );
+    return rows.map((row) => row.migration_name);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, NOT_A_BACKUP);
+  } finally {
+    await client.$disconnect();
+    await retry(() => fs.rmSync(file, { force: true }));
+  }
+}
+
+/** Unpacked size limit for a backup: far above a real one (database plus images). */
+const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
+
+/** The unpacked size a zip entry declares (JSZip keeps it from the zip's directory). */
+function declaredSize(entry: JSZip.JSZipObject): number {
+  const size = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize;
+  if (typeof size !== 'number' || !Number.isFinite(size)) return 0;
+  // JSZip reads the 32-bit field as signed: sizes from 2 GB up come out negative.
+  return size < 0 ? size + 2 ** 32 : size;
+}
+
 async function readArchive(data: Buffer): Promise<Archive> {
   let zip: JSZip;
   try {
-    zip = await JSZip.loadAsync(data);
-  } catch {
+    // First only the directory: a small zip can unpack into gigabytes and exhaust the memory, so the
+    // sizes it declares are checked before anything is unpacked.
+    const directory = await JSZip.loadAsync(data);
+    const unpackedSize = Object.values(directory.files).reduce((sum, entry) => sum + declaredSize(entry), 0);
+    if (unpackedSize > MAX_UNPACKED_BYTES) throw new HttpError(400, 'ასლის ფაილი ძალიან დიდია.');
+    // checkCRC32 unpacks every entry to verify it: a damaged download is refused here.
+    zip = await JSZip.loadAsync(data, { checkCRC32: true });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(400, NOT_A_BACKUP);
   }
+
   let manifest: Manifest;
+  let database: Buffer | undefined;
   try {
     manifest = JSON.parse((await zip.file('manifest.json')?.async('string')) ?? '') as Manifest;
+    database = await zip.file('billio.db')?.async('nodebuffer');
   } catch {
     throw new HttpError(400, NOT_A_BACKUP);
   }
-  const database = await zip.file('billio.db')?.async('nodebuffer');
-  if (manifest?.app !== 'billio' || !Array.isArray(manifest.migrations) || !database) throw new HttpError(400, NOT_A_BACKUP);
-  if (manifest.format > FORMAT) throw new HttpError(409, 'ასლი შექმნილია Billio-ს უფრო ახალი ვერსიით. ჯერ განაახლე პროგრამა.');
-
-  const known = new Set(localMigrations());
-  if (manifest.migrations.some((name) => !known.has(name))) {
-    throw new HttpError(409, 'ასლი შექმნილია Billio-ს უფრო ახალი ვერსიით. ჯერ განაახლე პროგრამა.');
-  }
-
+  if (manifest?.app !== 'billio' || !database) throw new HttpError(400, NOT_A_BACKUP);
+  if (manifest.format > FORMAT) throw new HttpError(409, TOO_NEW);
   if (!looksLikeSqlite(database)) throw new HttpError(400, NOT_A_BACKUP);
+
+  manifest.migrations = await inspectDatabase(database);
+  const known = new Set(localMigrations());
+  if (manifest.migrations.some((name) => !known.has(name))) throw new HttpError(409, TOO_NEW);
 
   const uploads: Archive['uploads'] = [];
   for (const entry of Object.values(zip.files)) {
@@ -257,18 +339,35 @@ async function applyArchive(archive: Archive): Promise<void> {
   const dbFile = databaseFile();
   const temporary = `${dbFile}.restoring`;
   fs.writeFileSync(temporary, archive.database);
-  for (const suffix of ['-journal', '-wal', '-shm']) await retry(() => fs.rmSync(dbFile + suffix, { force: true }));
-  await retry(() => fs.renameSync(temporary, dbFile));
+  try {
+    for (const suffix of ['-journal', '-wal', '-shm']) await retry(() => fs.rmSync(dbFile + suffix, { force: true }));
+    await retry(() => fs.renameSync(temporary, dbFile));
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 
+  // The images are written to a new folder first and swapped in by renaming, so a file held open
+  // (antivirus, a preview) cannot leave the current images half deleted.
   const uploads = uploadsDir();
-  await retry(() => fs.rmSync(uploads, { recursive: true, force: true }));
-  fs.mkdirSync(uploads, { recursive: true });
+  const incoming = `${uploads}.restoring`;
+  const outgoing = `${uploads}.old`;
+  fs.rmSync(incoming, { recursive: true, force: true });
+  fs.mkdirSync(incoming, { recursive: true });
   for (const file of archive.uploads) {
-    const target = path.join(uploads, ...file.relative.split('/'));
+    const target = path.join(incoming, ...file.relative.split('/'));
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, file.data);
   }
-  if (archive.secret) fs.writeFileSync(path.join(dataDir(), SECRET_FILE), archive.secret);
+  await retry(() => fs.rmSync(outgoing, { recursive: true, force: true }));
+  if (fs.existsSync(uploads)) await retry(() => fs.renameSync(uploads, outgoing));
+  await retry(() => fs.renameSync(incoming, uploads));
+  // Only leftovers now; if one is still held open it is removed on the next restore.
+  fs.rmSync(outgoing, { recursive: true, force: true, maxRetries: 3 });
+  if (archive.secret) {
+    fs.writeFileSync(path.join(dataDir(), SECRET_FILE), archive.secret);
+    // The old key is cached in memory; without this, passwords would be encrypted with the wrong key.
+    resetSecretCache();
+  }
 
   // An older backup gets the newer tables and columns added.
   const missing = localMigrations().filter((name) => !archive.manifest.migrations.includes(name));
@@ -284,8 +383,25 @@ async function applyArchive(archive: Archive): Promise<void> {
 
 export interface RestoreResult {
   restoredFrom: string;
-  /** Backup of the state just before the restore, in case it was a mistake. */
-  safetyBackup: string;
+  /** Backup of the state just before the restore, in case it was a mistake. Null when the current database was unreadable. */
+  safetyBackup: string | null;
+}
+
+/** True when the open database answers and passes SQLite's quick check. */
+async function databaseHealthy(): Promise<boolean> {
+  try {
+    const rows = await prisma.$queryRawUnsafe<{ quick_check: string }[]>('PRAGMA quick_check');
+    return rows.length === 1 && rows[0]?.quick_check === 'ok';
+  } catch {
+    return false;
+  }
+}
+
+/** A real query against the restored data: proves the swapped-in database works. */
+async function smokeTest(): Promise<void> {
+  await prisma.$connect();
+  await prisma.company.count();
+  await prisma.appSettings.findFirst();
 }
 
 /**
@@ -293,29 +409,58 @@ export interface RestoreResult {
  * "before-restore" backup; if anything fails midway, that state is put back.
  * This computer's backup folder setting is kept.
  */
-export async function restoreBackup(data: Buffer, label: string): Promise<RestoreResult> {
+export async function restoreBackup(data: Buffer, label: string, ownRequest?: Response): Promise<RestoreResult> {
+  // Set before the first await, so two restores started together cannot both pass.
   if (restoring) throw new HttpError(409, 'აღდგენა უკვე მიმდინარეობს.');
-  const archive = await readArchive(data);
   restoring = true;
   try {
-    const safety = await createBackup('before-restore');
-    const safetyArchive = await readArchive(fs.readFileSync(path.join(await backupDir(), safety.name)));
-    const keep = await prisma.appSettings.findUnique({ where: { id: 1 } });
+    const archive = await readArchive(data);
 
+    let safety: BackupFileDto | null = null;
+    let safetyArchive: Archive | null = null;
+    try {
+      safety = await createBackup('before-restore');
+      safetyArchive = await readArchive(fs.readFileSync(path.join(await backupDir(), safety.name)));
+    } catch (error) {
+      // A working database is never replaced without a copy. A damaged one has nothing worth keeping,
+      // and refusing here would leave the user stuck with it.
+      if (await databaseHealthy()) throw error;
+      console.error('The current database is damaged; restoring without a safety copy:', error);
+    }
+    const keep = await prisma.appSettings.findUnique({ where: { id: 1 } }).catch(() => null);
+
+    // New requests are already refused; let the ones still running (a PDF, a mail) finish first.
+    if (!(await waitForIdle(ownRequest, 30_000))) {
+      throw new HttpError(503, 'პროგრამა ახლა სხვა სამუშაოს ასრულებს (მაგ. PDF ან მეილი). სცადე აღდგენა რამდენიმე წამში.');
+    }
     await prisma.$disconnect();
     try {
       await applyArchive(archive);
+      await smokeTest();
     } catch (error) {
-      console.error('Restore failed, putting the previous data back:', error);
-      await applyArchive(safetyArchive);
-      throw new HttpError(500, 'აღდგენა ვერ მოხერხდა. მონაცემები დარჩა ისე, როგორც აღდგენამდე იყო.');
-    } finally {
+      console.error('Restore failed:', error);
+      await prisma.$disconnect();
+      if (safetyArchive && safety) {
+        try {
+          await applyArchive(safetyArchive);
+        } catch (rollbackError) {
+          console.error('Putting the previous data back failed too:', rollbackError);
+          await prisma.$connect().catch(() => {});
+          throw new HttpError(
+            500,
+            `აღდგენა ვერ მოხერხდა და წინა მდგომარეობის დაბრუნებაც ჩაიშალა. შენი მონაცემები შენახულია ასლში „${safety.name}“: დახურე სხვა პროგრამები, რომლებიც Billio-ს ფაილებს იყენებს, გაუშვი Billio თავიდან და აღადგინე ეს ასლი.`,
+          );
+        }
+        await prisma.$connect();
+        throw new HttpError(500, 'აღდგენა ვერ მოხერხდა. მონაცემები დარჩა ისე, როგორც აღდგენამდე იყო.');
+      }
       await prisma.$connect();
+      throw new HttpError(500, 'აღდგენა ვერ მოხერხდა. სცადე სხვა ასლით.');
     }
 
     const local = { backupDir: keep?.backupDir ?? '', lastAutoBackupAt: keep?.lastAutoBackupAt ?? null };
     await prisma.appSettings.upsert({ where: { id: 1 }, create: { id: 1, ...local }, update: local });
-    return { restoredFrom: label, safetyBackup: safety.name };
+    return { restoredFrom: label, safetyBackup: safety?.name ?? null };
   } finally {
     restoring = false;
   }

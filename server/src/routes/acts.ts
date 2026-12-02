@@ -55,6 +55,10 @@ actsRouter.post('/invoices/:id/act', async (req, res) => {
 
   const act = await prisma.$transaction(async (tx) => {
     const number = await reserveNumber(tx, invoice.companyId, 'ACT');
+    // Checked again here, after the number reservation took the write lock: two requests at once
+    // (two tabs, a retry) must not create two acts for one invoice.
+    const existing = await tx.act.findFirst({ where: { invoiceId: invoice.id, deletedAt: null }, select: { id: true, number: true } });
+    if (existing) throw new HttpError(409, `ამ ინვოისზე უკვე არის აქტი № ${existing.number}`, undefined, { act: existing });
     return tx.act.create({
       data: { companyId: invoice.companyId, invoiceId: invoice.id, number, date: dayToDate(todayIso()), text },
       include: { invoice: true },

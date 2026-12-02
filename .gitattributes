@@ -1,0 +1,9 @@
+# Same line endings on every computer. Prisma checksums migration files, so a
+# migration.sql converted to CRLF on one machine must not look "modified" on another.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.xlsx binary
+*.zip binary

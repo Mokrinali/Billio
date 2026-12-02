@@ -162,7 +162,8 @@ export function buildReport(invoices: ReportInvoice[], from: string, to: string,
 /** A round top for a bar chart axis and 4–5 evenly spaced gridlines (0 included). */
 export function niceScale(maxValue: number): { max: number; ticks: number[] } {
   if (maxValue <= 0) return { max: 100, ticks: [0, 25, 50, 75, 100] };
-  const rough = maxValue / 4;
+  // Ticks are whole lari: a step below 1 would round to repeated labels (0, 0, 1, 1).
+  const rough = Math.max(1, maxValue / 4);
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((candidate) => candidate >= rough) ?? 10 * power;
   const max = Math.ceil(maxValue / step) * step;

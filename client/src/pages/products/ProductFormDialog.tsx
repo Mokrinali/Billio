@@ -141,6 +141,7 @@ export function ProductFormDialog({ open, companyId, defaults, product, onClose,
     <>
       <Dialog
         open={open && confirm === null}
+      busy={busy}
         wide
         title={product ? 'პროდუქტის რედაქტირება' : 'ახალი პროდუქტი ან სერვისი'}
         onSubmit={() => void save()}
