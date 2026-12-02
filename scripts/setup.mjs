@@ -66,6 +66,15 @@ export function setup() {
 
   // Always regenerate: after `git pull` the schema may have changed. It takes well under a second.
   if (prisma(['generate']) !== 0) {
+    // On the first start Prisma downloads its database engine (from binaries.prisma.sh).
+    console.error(
+      [
+        '',
+        'ბაზის ძრავა ვერ მომზადდა. ყველაზე ხშირად მიზეზი ინტერნეტია: პირველ გაშვებაზე ის ერთხელ ჩამოიტვირთება.',
+        'შეამოწმე ინტერნეტი და თავიდან გაუშვი Billio. თუ ორგანიზაციის ქსელში ხარ, IT-ს სთხოვე binaries.prisma.sh-ის დაშვება.',
+        '',
+      ].join('\n'),
+    );
     throw new Error('prisma generate failed');
   }
   copyBeforeUpdate();
@@ -77,7 +86,7 @@ export function setup() {
         '',
         'ბაზა (data/billio.db) ვერ გაიხსნა. თუ ის დაზიანებულია:',
         '  1. გადაარქვი მას სახელი, მაგ. billio-damaged.db (წაშლა საჭირო არ არის).',
-        '  2. თავიდან გაუშვი npm run dev: შეიქმნება ახალი, ცარიელი ბაზა.',
+        '  2. თავიდან გაუშვი Billio (Billio.cmd): შეიქმნება ახალი, ცარიელი ბაზა.',
         '  3. პარამეტრები → სარეზერვო ასლი → აღადგინე ბოლო ასლიდან.',
         '',
       ].join('\n'),

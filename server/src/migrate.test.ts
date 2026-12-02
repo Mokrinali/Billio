@@ -33,6 +33,42 @@ describe('migrations applied by the app itself (desktop version, restore)', () =
     ]);
   });
 
+  it('does not split inside strings, comments or a trigger body', () => {
+    const sql = [
+      "INSERT INTO \"t\" (\"x\") VALUES ('a;\nb -- not a comment', 'it''s; fine');",
+      '/* block; comment */ UPDATE "t" SET "x" = \'y\';',
+      'CREATE TRIGGER "tr" AFTER INSERT ON "t" BEGIN\n  UPDATE "t" SET "x" = 1;\n  DELETE FROM "u";\nEND;',
+      'DROP TABLE "z";',
+    ].join('\n');
+    const result = statements(sql);
+    expect(result).toHaveLength(4);
+    expect(result[0]).toBe("INSERT INTO \"t\" (\"x\") VALUES ('a;\nb -- not a comment', 'it''s; fine')");
+    expect(result[1]).toBe('UPDATE "t" SET "x" = \'y\'');
+    expect(result[2]).toMatch(/^CREATE TRIGGER[\s\S]*DELETE FROM "u";\nEND$/);
+    expect(result[3]).toBe('DROP TABLE "z"');
+  });
+
+  it('puts the database back as it was when a migration fails halfway', async () => {
+    const file = path.join(work, 'failing.db');
+    expect(await migrateDatabase(file)).toEqual(localMigrations());
+    const before = fs.readFileSync(file);
+    // A later migration that rebuilds a table and then fails.
+    const broken = path.join(work, 'broken');
+    fs.cpSync(migrationsDir(), broken, { recursive: true });
+    fs.mkdirSync(path.join(broken, '29990101000000_broken'));
+    fs.writeFileSync(
+      path.join(broken, '29990101000000_broken', 'migration.sql'),
+      'CREATE TABLE "new_Product" ("id" INTEGER NOT NULL PRIMARY KEY);\nDROP TABLE "Product";\nINSERT INTO "missing_table" VALUES (1);\n',
+    );
+    await expect(migrateDatabase(file, broken)).rejects.toThrow(/29990101000000_broken/);
+    expect(fs.readFileSync(file).equals(before)).toBe(true);
+    expect(fs.existsSync(`${file}.before-migrate`)).toBe(false);
+    // The app starts again: nothing left to do with the real migrations, and the tables are intact.
+    expect(await migrateDatabase(file)).toEqual([]);
+    expect((await schema(file)).some((row) => row.name === 'Product')).toBe(true);
+    expect((await schema(file)).some((row) => row.name === 'new_Product')).toBe(false);
+  });
+
   it('builds the same database as prisma migrate deploy, recorded the same way', async () => {
     const ours = path.join(work, 'ours.db');
     const theirs = path.join(work, 'theirs.db');

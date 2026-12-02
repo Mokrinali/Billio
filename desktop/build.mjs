@@ -10,7 +10,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { billioEnv, binEntry, root } from '../scripts/env.mjs';
 
-const require = createRequire(path.join(root, 'package.json'));
+// Electron and its build tools are installed in desktop/node_modules (not in the main project).
+const require = createRequire(path.join(root, 'desktop', 'package.json'));
 const desktopDir = path.join(root, 'desktop');
 const stage = path.join(desktopDir, 'stage');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -73,7 +74,8 @@ fs.mkdirSync(path.join(stage, 'fonts'), { recursive: true });
 for (const pkg of ['noto-sans', 'noto-sans-georgian']) {
   const files = path.join(path.dirname(require.resolve(`@fontsource/${pkg}/package.json`)), 'files');
   for (const name of fs.readdirSync(files)) {
-    if (/-(400|600|700)-normal\.woff2$/.test(name)) fs.copyFileSync(path.join(files, name), path.join(stage, 'fonts', name));
+    // Only what server/src/document/fonts.ts uses: four subsets in three weights.
+    if (/-(latin|latin-ext|cyrillic|georgian)-(400|600|700)-normal\.woff2$/.test(name)) fs.copyFileSync(path.join(files, name), path.join(stage, 'fonts', name));
   }
 }
 fs.copyFileSync(path.join(desktopDir, 'icon.png'), path.join(stage, 'icon.png'));
@@ -83,6 +85,12 @@ const prismaClientDir = path.dirname(require.resolve('@prisma/client/package.jso
 const generatedDir = path.join(path.dirname(prismaClientDir), '..', '.prisma', 'client');
 copyDir(prismaClientDir, path.join(stage, 'node_modules', '@prisma', 'client'));
 copyDir(generatedDir, path.join(stage, 'node_modules', '.prisma', 'client'));
+// The app uses the native SQLite engine: the WebAssembly engines for other databases (about 70 MB)
+// and the source maps are left out.
+const runtimeDir = path.join(stage, 'node_modules', '@prisma', 'client', 'runtime');
+for (const name of fs.readdirSync(runtimeDir)) {
+  if (/wasm-base64|\.map$/.test(name)) fs.rmSync(path.join(runtimeDir, name), { force: true });
+}
 // Only the engine for this computer is needed; others would only make the installer bigger.
 for (const name of fs.readdirSync(path.join(stage, 'node_modules', '.prisma', 'client'))) {
   const unneeded = (/^query_engine-/.test(name) && !/windows/.test(name)) || /\.tmp\d*$/.test(name); // other systems' engines, leftovers of prisma generate
@@ -119,6 +127,8 @@ await builder.build({
     files: ['**/*', '!node_modules/**'],
     extraResources: [{ from: path.join(stage, 'node_modules'), to: 'app/node_modules', filter: ['**/*', '**/.prisma/**', '.prisma/**'] }],
     asar: false,
+    // Electron's own interface strings (system dialogs); Billio's screens are Georgian regardless.
+    electronLanguages: ['en-US'],
     // The stage already holds the only package the app needs at run time (the Prisma client).
     // Returning false tells electron-builder not to collect or install packages itself, which would
     // start npm (and npm cannot start cmd.exe on some computers).
@@ -127,11 +137,12 @@ await builder.build({
     nodeGypRebuild: false,
     // Updates come from the GitHub releases (electron-updater reads this from app-update.yml).
     publish: [{ provider: 'github', owner: 'Mokrinali', repo: 'Billio' }],
-    win: { target: 'nsis', icon: path.join(desktopDir, 'icon.png'), artifactName: 'Billio-Setup-${version}.${ext}' },
+    win: { target: 'nsis', icon: path.join(desktopDir, 'icon.png'), artifactName: 'Billio-Setup.${ext}' },
+    // One click, for this user only: no admin rights needed (locked-down PCs), and updates install
+    // quietly instead of showing the setup wizard again.
     nsis: {
-      oneClick: false,
+      oneClick: true,
       perMachine: false,
-      allowToChangeInstallationDirectory: true,
       createDesktopShortcut: true,
       createStartMenuShortcut: true,
       shortcutName: 'Billio',
@@ -139,4 +150,5 @@ await builder.build({
     },
   },
 });
-console.log('\ninstaller:', path.join(desktopDir, 'dist', `Billio-Setup-${version}.exe`));
+// A fixed name, so .../releases/latest/download/Billio-Setup.exe always points at the newest one.
+console.log('\ninstaller:', path.join(desktopDir, 'dist', 'Billio-Setup.exe'));

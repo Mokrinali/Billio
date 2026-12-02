@@ -23,6 +23,13 @@ function sameHost(origin: string, host: string): boolean {
 }
 
 export const localOnly: RequestHandler = (req, _res, next) => {
+  // The desktop app gives its own window a secret made at each start: then no other program, and no
+  // other user of a shared computer, can use this server even from the same machine.
+  const desktopToken = process.env.BILLIO_DESKTOP_TOKEN;
+  if (desktopToken && req.headers['x-billio-token'] !== desktopToken) {
+    next(new HttpError(403, 'Billio-ს ეს ასლი მხოლოდ თავისი ფანჯრიდან იხსნება.'));
+    return;
+  }
   const host = req.headers.host ?? '';
   if (!LOOPBACK_HOST.test(host)) {
     next(new HttpError(403, 'Billio მხოლოდ ამ კომპიუტერიდან იხსნება: http://127.0.0.1:5173'));

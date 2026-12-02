@@ -9,8 +9,7 @@
   "workspaces": [
     "shared",
     "server",
-    "client",
-    "desktop"
+    "client"
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",

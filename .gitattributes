@@ -9,3 +9,9 @@
 *.zip binary
 # Windows runs .cmd files with CRLF line endings.
 *.cmd text eol=crlf
+# Left out of the zip that users download (GitHub archives and the release zip): the desktop
+# app is shipped as an installer, and the video tools and planning notes are for developers.
+desktop/ export-ignore
+video/ export-ignore
+docs/ export-ignore
+PROMPTS.md export-ignore

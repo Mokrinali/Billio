@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { root } from '../scripts/env.mjs';
 
-const require = createRequire(path.join(root, 'package.json'));
+// Electron and its build tools are installed in desktop/node_modules (not in the main project).
+const require = createRequire(path.join(root, 'desktop', 'package.json'));
 process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(root, '.cache', 'ms-playwright');
 const { chromium } = require('playwright');
 
@@ -127,6 +128,19 @@ try {
   await window.getByText('ვებგვერდის დამზადება').first().waitFor({ timeout: 15000 }).catch(() => {});
   await window.screenshot({ path: path.join(shots, 'invoice.png') });
   check(fs.existsSync(path.join(userData, 'logs', 'billio.log')), 'log written in the app data folder');
+
+  // Only the app's own window may use the server: another program on this computer is refused.
+  const outside = await fetch('http://127.0.0.1:3720/api/companies').catch(() => null);
+  check(outside?.status === 403, `another program is refused (${outside?.status})`);
+  // After an update the window must load the new screens: index.html is never taken from the cache,
+  // and an asset that does not exist is a 404, not index.html.
+  const caching = await window.evaluate(async () => {
+    const page = await fetch('/');
+    const missing = await fetch('/assets/does-not-exist.js');
+    return { index: page.headers.get('cache-control'), missing: missing.status };
+  });
+  check(caching.index === 'no-cache', `index.html is not cached (${caching.index})`);
+  check(caching.missing === 404, `a missing asset is a 404 (${caching.missing})`);
 } finally {
   await app.close();
 }

@@ -27,8 +27,16 @@ function portInUse(port) {
 
 // A running server holds Prisma's engine file, and regenerating it would fail with a confusing error.
 const apiPort = Number(process.env.BILLIO_API_PORT ?? process.env.PORT ?? 3001);
-if (await portInUse(apiPort)) {
-  console.error(`Billio უკვე გაშვებულია (პორტი ${apiPort}). გახსენი http://127.0.0.1:5173 ან ჯერ გააჩერე ის ფანჯარა (Ctrl+C).`);
+const clientPort = Number(process.env.BILLIO_CLIENT_PORT ?? 5173);
+const apiBusy = await portInUse(apiPort);
+const clientBusy = await portInUse(clientPort);
+if (apiBusy && clientBusy) {
+  console.error(`Billio უკვე გაშვებულია. გახსენი http://127.0.0.1:${clientPort} ან ჯერ გააჩერე ის ფანჯარა (Ctrl+C).`);
+  process.exit(1);
+}
+if (apiBusy || clientBusy) {
+  // Only one of the two: another program holds the port.
+  console.error(`პორტი ${apiBusy ? apiPort : clientPort} სხვა პროგრამას უკავია. დახურე ის პროგრამა და თავიდან გაუშვი Billio.`);
   process.exit(1);
 }
 
@@ -70,15 +78,33 @@ start('client', path.join(root, 'client'), [binEntry('vite')]);
 // Billio.cmd asks for the browser to open by itself once the app answers.
 if (process.env.BILLIO_OPEN_BROWSER) void openBrowserWhenReady(`http://127.0.0.1:${process.env.BILLIO_CLIENT_PORT ?? 5173}`);
 
-async function openBrowserWhenReady(url) {
-  for (let attempt = 0; attempt < 180; attempt++) {
+/** Starts a program and resolves true once it is running, false if it could not start. */
+function tryStart(command, args) {
+  return new Promise((resolve) => {
     try {
-      if ((await fetch(url)).ok) break;
+      const child = spawn(command, args, { stdio: 'ignore', detached: true });
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => {
+        child.unref();
+        resolve(true);
+      });
+    } catch {
+      resolve(false); // some computers refuse at once
+    }
+  });
+}
+
+async function openBrowserWhenReady(url) {
+  let ready = false;
+  for (let attempt = 0; attempt < 180 && !ready; attempt++) {
+    try {
+      ready = (await fetch(url)).ok;
     } catch {
       // not up yet
     }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!ready) await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  if (!ready) return; // the app did not come up; its window shows why
   // Several ways, since some computers do not allow starting cmd.exe from Node.
   const ways =
     process.platform === 'win32'
@@ -87,14 +113,9 @@ async function openBrowserWhenReady(url) {
         ? [['open', [url]]]
         : [['xdg-open', [url]]];
   for (const [command, args] of ways) {
-    try {
-      const child = spawn(command, args, { stdio: 'ignore', detached: true });
-      child.on('error', () => {});
-      child.unref();
+    if (await tryStart(command, args)) {
       console.log(`Billio: ${url}`);
       return;
-    } catch {
-      // try the next way
     }
   }
   console.log(`ბრაუზერი თავისით ვერ გაიხსნა. გახსენი ხელით: ${url}`);

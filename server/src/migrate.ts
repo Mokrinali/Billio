@@ -33,15 +33,56 @@ const MIGRATIONS_TABLE = `CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
     "applied_steps_count"   INTEGER UNSIGNED NOT NULL DEFAULT 0
 )`;
 
-/** The statements of a migration file: comments dropped, split at the semicolons ending a line. */
+/**
+ * The statements of a migration file, split at semicolons the way SQLite reads them: a ";" inside a
+ * quoted string or identifier, or inside a comment, does not end a statement; neither do the ";"
+ * between BEGIN and END of a CREATE TRIGGER. Comments are dropped.
+ */
 export function statements(sql: string): string[] {
-  return sql
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('--'))
-    .join('\n')
-    .split(/;\s*(?:\n|$)/)
-    .map((statement) => statement.trim())
-    .filter(Boolean);
+  const result: string[] = [];
+  let current = '';
+  let i = 0;
+  const flush = () => {
+    const statement = current.trim();
+    if (statement) result.push(statement);
+    current = '';
+  };
+  const inTrigger = () => /^\s*CREATE\s+(TEMP(ORARY)?\s+)?TRIGGER\b/i.test(current) && !/\bEND\s*$/i.test(current.trimEnd());
+  while (i < sql.length) {
+    const char = sql[i]!;
+    const next = sql[i + 1];
+    if (char === '-' && next === '-') {
+      while (i < sql.length && sql[i] !== '\n') i++; // line comment
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      i = end < 0 ? sql.length : end + 2; // block comment
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`' || char === '[') {
+      const close = char === '[' ? ']' : char;
+      let j = i + 1;
+      for (; j < sql.length; j++) {
+        if (sql[j] === close) {
+          if (close !== ']' && sql[j + 1] === close) j++; // doubled quote inside a string
+          else break;
+        }
+      }
+      current += sql.slice(i, j + 1);
+      i = j + 1;
+      continue;
+    }
+    if (char === ';' && !inTrigger()) {
+      flush();
+      i++;
+      continue;
+    }
+    current += char;
+    i++;
+  }
+  flush();
+  return result;
 }
 
 /**
@@ -50,6 +91,48 @@ export function statements(sql: string): string[] {
  * connection, so every statement must run on the same one.
  */
 export async function migrateDatabase(databaseFile: string, dir = migrationsDir()): Promise<string[]> {
+  // Statements run one by one (SQLite cannot rebuild tables with foreign keys off inside one
+  // transaction), so a crash or error midway would leave a half-rebuilt table and the app could not
+  // start again. A copy is taken first and put back if anything fails.
+  const pending = await pendingMigrations(databaseFile, dir);
+  if (pending.length === 0) return [];
+  const copy = `${databaseFile}.before-migrate`;
+  const hadDatabase = fs.existsSync(databaseFile);
+  if (hadDatabase) fs.copyFileSync(databaseFile, copy);
+  try {
+    const applied = await applyMigrations(databaseFile, dir);
+    fs.rmSync(copy, { force: true });
+    return applied;
+  } catch (error) {
+    for (const suffix of ['-journal', '-wal', '-shm']) fs.rmSync(databaseFile + suffix, { force: true });
+    if (hadDatabase) fs.copyFileSync(copy, databaseFile);
+    else fs.rmSync(databaseFile, { force: true });
+    fs.rmSync(copy, { force: true });
+    throw error;
+  }
+}
+
+/** Names of the migrations the database at `databaseFile` has not had yet (all of them for a new file). */
+async function pendingMigrations(databaseFile: string, dir: string): Promise<string[]> {
+  if (!fs.existsSync(databaseFile)) return localMigrations(dir);
+  const client = new PrismaClient({ datasourceUrl: `file:${databaseFile.replace(/\\/g, '/')}?connection_limit=1` });
+  try {
+    const table = await client.$queryRawUnsafe<unknown[]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'");
+    if (table.length === 0) return localMigrations(dir);
+    const done = new Set(
+      (
+        await client.$queryRawUnsafe<{ migration_name: string }[]>(
+          'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
+        )
+      ).map((row) => row.migration_name),
+    );
+    return localMigrations(dir).filter((name) => !done.has(name));
+  } finally {
+    await client.$disconnect();
+  }
+}
+
+async function applyMigrations(databaseFile: string, dir: string): Promise<string[]> {
   const client = new PrismaClient({ datasourceUrl: `file:${databaseFile.replace(/\\/g, '/')}?connection_limit=1` });
   try {
     await client.$executeRawUnsafe(MIGRATIONS_TABLE);

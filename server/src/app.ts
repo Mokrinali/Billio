@@ -60,10 +60,25 @@ export function createApp() {
 
   // The desktop app has no Vite server: the built screens (client/dist) come from here, and every
   // other address gets index.html, so links like /invoices/12/edit open the right page.
+  // Caching: files in /assets have their content hash in the name, so they may be kept for good;
+  // index.html must be asked for every time, or after an update the window would show the old screens.
   const clientDir = process.env.BILLIO_CLIENT_DIR;
   if (clientDir) {
-    app.use(express.static(clientDir, { index: 'index.html', maxAge: '1h' }));
-    app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
+    const indexFile = path.join(clientDir, 'index.html');
+    app.use(
+      express.static(clientDir, {
+        index: false,
+        setHeaders: (res, file) => {
+          res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+        },
+      }),
+    );
+    // A missing file (an old screen asking for a renamed asset) is a 404, not index.html in disguise.
+    app.get(/^\/assets\/|\.[a-z0-9]{2,5}$/i, (_req, _res, next) => next(new HttpError(404, 'ფაილი ვერ მოიძებნა')));
+    app.get(/^(?!\/api\/).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexFile);
+    });
   }
   app.use(errorHandler);
   return app;
