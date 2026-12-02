@@ -367,7 +367,7 @@ await end();
 await begin(4);
 const logoCard = page.locator('.card', { hasText: 'ლოგო ინვოისზე' });
 await at(0, 0.3);
-await upload(logoCard, 'ლოგო ინვოისზე', 'gravita-logo.svg');
+await upload(logoCard, 'ლოგო ინვოისზე', 'gravita-logo.png');
 await at(2);
 await click(page.getByRole('button', { name: '+ ანგარიშის დამატება' }));
 let bankForm = page.getByRole('form', { name: 'ახალი ანგარიში' });
