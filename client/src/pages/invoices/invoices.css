@@ -584,3 +584,142 @@
     flex: 1 1 140px;
   }
 }
+
+/* Reminders on the invoices page */
+.reminders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.reminder-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 18px 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.reminder-list--overdue {
+  border-color: #f0c4ab;
+}
+
+.reminder-list__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+}
+
+.reminder-list__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--status-sent-bg);
+  color: var(--status-sent-text);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.reminder-list--overdue .reminder-list__count {
+  background: var(--status-overdue-bg);
+  color: var(--status-overdue-text);
+}
+
+.reminder-list__items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reminder-item {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border-row);
+}
+
+.reminder-item__text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.reminder-list--overdue .reminder-item__text b {
+  color: var(--status-overdue-text);
+}
+
+/* Email history on the invoice page */
+.email-history {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.email-history__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border-row);
+  overflow-wrap: anywhere;
+}
+
+.email-history__item:first-child {
+  padding-top: 0;
+}
+
+.email-history__item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.email-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.email-history__recipient {
+  font-weight: 600;
+}
+
+.email-history__subject {
+  font-size: var(--font-size-sm);
+}
+
+.pill--error {
+  background: var(--status-overdue-bg);
+  color: var(--status-overdue-text);
+}
+
+/* Send-by-email dialog */
+.email-form {
+  margin-top: var(--space-2);
+}
+
+.email-attachment {
+  overflow-wrap: anywhere;
+}

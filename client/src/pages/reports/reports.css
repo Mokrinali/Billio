@@ -1,0 +1,103 @@
+/* Reports page */
+.report-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.report-period__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.report-period__dates > * {
+  width: 160px;
+}
+
+.report-currency {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+}
+
+.report-currency__title {
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.report-empty {
+  padding: var(--space-4) var(--space-5);
+}
+
+/* Bar chart: one series in the brand green, recessive grid and axis. */
+.sales-chart {
+  position: relative;
+}
+
+.sales-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sales-chart__grid {
+  stroke: var(--color-border-row);
+  stroke-width: 1;
+}
+
+.sales-chart__baseline {
+  stroke: var(--color-border-control);
+  stroke-width: 1;
+}
+
+.sales-chart__axis {
+  font-size: 11px;
+  fill: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-chart__bar {
+  fill: var(--color-primary);
+}
+
+.sales-chart__bar--active {
+  fill: var(--color-primary-dark);
+}
+
+.sales-chart rect:focus {
+  outline: none;
+}
+
+.sales-chart rect:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.sales-chart__tooltip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  box-shadow: 0 4px 16px rgb(23 32 30 / 12%);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}

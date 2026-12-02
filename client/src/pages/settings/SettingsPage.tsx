@@ -6,9 +6,12 @@ import { Card } from '../../components/Card.tsx';
 import { useCompanies } from '../../CompanyContext.tsx';
 import { EmptyState, Page } from '../../layout/Page.tsx';
 import { ActTemplateCard } from './ActTemplateCard.tsx';
+import { BackupCard } from './BackupCard.tsx';
 import { BankAccountsCard } from './BankAccountsCard.tsx';
 import { CompaniesCard } from './CompaniesCard.tsx';
 import { DefaultsCard } from './DefaultsCard.tsx';
+import { EmailSettingsCard } from './EmailSettingsCard.tsx';
+import { EmailTemplatesCard } from './EmailTemplatesCard.tsx';
 import { LogoCard } from './LogoCard.tsx';
 import { NewCompanyDialog } from './NewCompanyDialog.tsx';
 import { NumberingCard } from './NumberingCard.tsx';
@@ -55,6 +58,8 @@ export function SettingsPage() {
             {newCompanyButton}
           </div>
         </Card>
+        {/* A new computer can bring everything back from a backup before adding anything. */}
+        <BackupCard />
         {dialog}
       </Page>
     );
@@ -69,6 +74,7 @@ export function SettingsPage() {
       {/* key: switching company remounts everything, so no state leaks between companies */}
       <CompanySettings key={activeCompanyId} companyId={activeCompanyId} />
       <CompaniesCard />
+      <BackupCard />
       {dialog}
     </Page>
   );
@@ -131,6 +137,8 @@ function CompanySettings({ companyId }: { companyId: number }) {
       <TemplateCard company={company} onPatch={patch} />
       <DefaultsCard key={termsVersion} company={company} onPatch={patch} />
       <ActTemplateCard company={company} onPatch={patch} />
+      <EmailSettingsCard company={company} onPatch={patch} />
+      <EmailTemplatesCard companyId={company.id} />
       <TermTemplatesCard
         companyId={company.id}
         onChanged={async () => {

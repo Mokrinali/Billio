@@ -4,6 +4,7 @@ import type { ImageKind, InvoiceTemplate, Language, TermKind, VatMode } from './
 import type { ProductInput } from './products.ts';
 import type { DiscountType } from './invoiceMath.ts';
 import type { DisplayStatus } from './invoiceStatus.ts';
+import type { EmailKind, EmailLanguage, EmailTemplateText } from './email.ts';
 
 export interface CompanyListItem {
   id: number;
@@ -32,11 +33,20 @@ export interface CompanyDto {
   defaultVatMode: VatMode;
   defaultLanguage: Language;
   defaultPaymentTermId: number | null;
+  /** Outgoing mail server. The password itself never leaves the server. */
+  smtpHost: string;
+  smtpPort: number | null;
+  smtpUser: string;
+  smtpFromName: string;
+  smtpPasswordSet: boolean;
 }
 
 /** Fields of a company that can be changed one by one. */
 export type CompanyPatch = Partial<
-  Omit<CompanyDto, 'id' | 'logoUrl' | 'signatureUrl' | 'stampUrl'>
+  Omit<CompanyDto, 'id' | 'logoUrl' | 'signatureUrl' | 'stampUrl' | 'smtpPasswordSet'> & {
+    /** Stored encrypted; an empty string removes it. */
+    smtpPassword: string;
+  }
 >;
 
 export interface BankAccountDto {
@@ -203,6 +213,8 @@ export interface InvoiceDto extends Omit<InvoiceInput, 'number' | 'items' | 'sta
   quote: { id: number; number: string } | null;
   /** The acceptance act made from this invoice. */
   act: { id: number; number: string } | null;
+  /** When the invoice was last emailed (ISO date-time), or null. */
+  sentAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -213,7 +225,7 @@ export interface QuoteInput extends Omit<InvoiceInput, 'status' | 'dueDate'> {
 }
 
 export interface QuoteDto
-  extends Omit<InvoiceDto, 'status' | 'dueDate' | 'paid' | 'displayStatus' | 'quote' | 'act'> {
+  extends Omit<InvoiceDto, 'status' | 'dueDate' | 'paid' | 'displayStatus' | 'quote' | 'act' | 'sentAt'> {
   validUntil: string | null;
   /** "Valid until" has passed. */
   expired: boolean;
@@ -298,6 +310,53 @@ export interface TermTemplateInput {
   text: string;
 }
 
+export interface EmailTemplateDto extends EmailTemplateText {
+  kind: EmailKind;
+  language: EmailLanguage;
+  /** Not changed by the user: the standard text. */
+  isDefault: boolean;
+}
+
+/** A ready email, shown for editing before it is sent. */
+export interface EmailDraftDto {
+  kind: EmailKind;
+  language: EmailLanguage;
+  /** The customer's address, or empty when the customer has none. */
+  to: string;
+  subject: string;
+  body: string;
+  attachmentName: string;
+}
+
+export interface SendEmailInput {
+  kind: EmailKind;
+  /** One or more addresses separated by commas. */
+  to: string;
+  subject: string;
+  body: string;
+}
+
+export interface EmailLogDto {
+  id: number;
+  kind: EmailKind;
+  recipient: string;
+  subject: string;
+  /** ISO date-time */
+  sentAt: string;
+  success: boolean;
+  error: string;
+}
+
+export interface ReminderItem extends InvoiceListItem {
+  /** Last reminder sent successfully (ISO date-time), or null. */
+  lastReminderAt: string | null;
+}
+
+export interface RemindersDto {
+  dueSoon: ReminderItem[];
+  overdue: ReminderItem[];
+}
+
 export interface AppSettingsDto {
   activeCompanyId: number | null;
 }
@@ -308,3 +367,29 @@ export interface ApiErrorBody {
 }
 
 export type { ImageKind };
+
+// ---------- Backups ----------
+
+export type BackupKind = 'manual' | 'auto' | 'before-restore';
+
+export interface BackupFileDto {
+  name: string;
+  kind: BackupKind;
+  /** Local time, "2026-12-02T08:05:09" */
+  createdAt: string;
+  /** bytes */
+  size: number;
+}
+
+export interface BackupStateDto {
+  dir: string;
+  defaultDir: string;
+  lastAutoBackupAt: string | null;
+  autoKept: number;
+  files: BackupFileDto[];
+}
+
+export interface RestoreResultDto {
+  restoredFrom: string;
+  safetyBackup: string;
+}

@@ -8,6 +8,7 @@ import { ActPage } from './pages/acts/ActPage.tsx';
 import { InvoiceEditorPage } from './pages/invoices/InvoiceEditorPage.tsx';
 import { QuotesPage } from './pages/quotes/QuotesPage.tsx';
 import { ProductsPage } from './pages/products/ProductsPage.tsx';
+import { ReportsPage } from './pages/reports/ReportsPage.tsx';
 import { SettingsPage } from './pages/settings/SettingsPage.tsx';
 
 export function App() {
@@ -25,6 +26,7 @@ export function App() {
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/:id" element={<CustomerPage />} />
         <Route path="products" element={<ProductsPage />} />
+        <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         {/* Developer-only preview of the shared components. Not in the menu, not in production. */}
         {import.meta.env.DEV && <Route path="dev/components" element={<ComponentsPreviewPage />} />}

@@ -21,6 +21,8 @@ import { Combobox } from '../../components/Combobox.tsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { StatusBadge } from '../../components/StatusBadge.tsx';
 import { PaymentsDialog } from './PaymentsDialog.tsx';
+import { EmailHistoryCard, formatDateTime } from './EmailHistoryCard.tsx';
+import { SendEmailDialog } from './SendEmailDialog.tsx';
 import { DateField } from '../../components/DateField.tsx';
 import { Field } from '../../components/Field.tsx';
 import { Select } from '../../components/Select.tsx';
@@ -46,8 +48,8 @@ const LANGUAGE_OPTIONS = LANGUAGES.map((value) => ({ value, label: { KA: 'ქა
 
 type FieldErrors = Partial<Record<'number' | 'date' | 'dueDate' | 'customerId' | 'bankAccountId' | 'items', string>>;
 
-/** Done after saving: download the PDF, print, or (quotes) turn into an invoice. */
-export type FollowUpAction = 'pdf' | 'print' | 'convert';
+/** Done after saving: download the PDF, print, email, or (quotes) turn into an invoice. */
+export type FollowUpAction = 'pdf' | 'print' | 'convert' | 'email';
 
 interface InvoiceFormProps {
   data: EditorData;
@@ -89,6 +91,8 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
   const issued = invoice !== null && invoice.status !== 'DRAFT';
   const [documentBusy, setDocumentBusy] = useState<FollowUpAction | null>(null);
   const busy = saving !== null || documentBusy !== null;
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailVersion, setEmailVersion] = useState(0);
 
   // Reload the form when the page receives a freshly saved invoice.
   const [shownDraft, setShownDraft] = useState(data.draft);
@@ -180,6 +184,10 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
   const dirty = JSON.stringify(draft) !== JSON.stringify(data.draft);
 
   const runDocumentAction = async (action: FollowUpAction, documentId: number) => {
+    if (action === 'email') {
+      setEmailOpen(true);
+      return;
+    }
     setDocumentBusy(action);
     try {
       if (action === 'pdf') {
@@ -273,6 +281,11 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
           <Button variant="secondary" disabled={busy} onClick={() => documentAction('print')}>
             ბეჭდვა
           </Button>
+          {!isQuote && (
+            <Button variant="secondary" disabled={busy} onClick={() => documentAction('email')}>
+              მეილით გაგზავნა
+            </Button>
+          )}
         </>
       }
     >
@@ -456,6 +469,12 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
                   <span className="muted">დარჩენილი</span>
                   <b>{formatMoney(Math.max(0, invoice.displayStatus === 'PAID' ? 0 : invoice.total - invoice.paid), invoice.currency)}</b>
                 </div>
+                {invoice.sentAt && (
+                  <div className="status-card__row">
+                    <span className="muted">მეილით გაიგზავნა</span>
+                    <b>{formatDateTime(invoice.sentAt)}</b>
+                  </div>
+                )}
                 <Button variant="secondary" onClick={() => setPaymentsOpen(true)}>
                   {invoice.displayStatus === 'PAID' ? 'გადახდები' : 'გადახდის ჩანიშვნა'}
                 </Button>
@@ -484,6 +503,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
               </div>
             </Card>
           )}
+          {invoice && <EmailHistoryCard invoiceId={invoice.id} version={emailVersion} />}
           {quote?.invoice && (
             <Card title="ინვოისი">
               <p className="linked-docs">
@@ -526,6 +546,21 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
         }}
       />
       <PaymentsDialog invoiceId={paymentsOpen && invoice ? invoice.id : null} onClose={() => setPaymentsOpen(false)} onChanged={onInvoiceChanged} />
+      <SendEmailDialog
+        invoiceId={emailOpen && invoice ? invoice.id : null}
+        kind="INVOICE"
+        onClose={() => {
+          setEmailOpen(false);
+          // A failed attempt is in the history too.
+          setEmailVersion((version) => version + 1);
+        }}
+        onSent={(sent, to) => {
+          setEmailOpen(false);
+          setEmailVersion((version) => version + 1);
+          onInvoiceChanged(sent);
+          setBanner({ kind: 'success', text: `ინვოისი გაიგზავნა: ${to}` });
+        }}
+      />
       <ConfirmDialog
         open={pendingSave !== null}
         title="შევინახო ცვლილებები?"

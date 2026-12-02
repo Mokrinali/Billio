@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDaysIso, displayToIso, formatDate, isIsoDate, isoToDisplay, parseDate, toIsoDate } from './date.ts';
+import { addDaysIso, daysBetweenIso, displayToIso, formatDate, isIsoDate, isoToDisplay, parseDate, toIsoDate } from './date.ts';
 
 describe('formatDate', () => {
   it('formats as dd.mm.yyyy', () => {
@@ -46,4 +46,19 @@ describe('parseDate', () => {
       expect(parseDate(text)).toBeNull();
     },
   );
+});
+
+describe('daysBetweenIso', () => {
+  it('counts calendar days across months, years and leap days', () => {
+    expect(daysBetweenIso('2026-11-28', '2026-12-01')).toBe(3);
+    expect(daysBetweenIso('2026-12-30', '2027-01-02')).toBe(3);
+    expect(daysBetweenIso('2028-02-28', '2028-03-01')).toBe(2);
+    expect(daysBetweenIso('2026-12-01', '2026-12-01')).toBe(0);
+    expect(daysBetweenIso('2026-12-05', '2026-12-01')).toBe(-4);
+  });
+
+  it('is not affected by daylight saving changes', () => {
+    expect(daysBetweenIso('2026-03-28', '2026-03-30')).toBe(2);
+    expect(daysBetweenIso('2026-10-24', '2026-10-26')).toBe(2);
+  });
 });

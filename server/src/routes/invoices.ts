@@ -100,6 +100,7 @@ export function toInvoiceDto(invoice: InvoiceWithItems): InvoiceDto {
     displayStatus: displayStatus({ status: invoice.status as InvoiceStatus, dueDate, total: invoice.total, paid }, todayIso()),
     quote: invoice.quote && !invoice.quote.deletedAt ? { id: invoice.quote.id, number: invoice.quote.number } : null,
     act: invoice.acts[0] ? { id: invoice.acts[0].id, number: invoice.acts[0].number } : null,
+    sentAt: invoice.sentAt ? invoice.sentAt.toISOString() : null,
     createdAt: invoice.createdAt.toISOString(),
     updatedAt: invoice.updatedAt.toISOString(),
   };

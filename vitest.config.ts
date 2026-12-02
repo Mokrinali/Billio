@@ -11,6 +11,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: 'file:' + path.join(testDir, 'test.db').replace(/\\/g, '/'),
       BILLIO_DATA_DIR: path.join(testDir, 'data'),
+      BILLIO_BACKUP_DIR: path.join(testDir, 'backups'),
     },
     fileParallelism: false,
   },

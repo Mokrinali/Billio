@@ -40,6 +40,15 @@ export function addDaysIso(iso: string, days: number): string {
   return toIsoDate(new Date(year!, month! - 1, day! + days));
 }
 
+/** Calendar days from `from` to `to`: ("2026-11-28", "2026-12-01") -> 3. */
+export function daysBetweenIso(from: string, to: string): number {
+  const utc = (iso: string) => {
+    const [year, month, day] = iso.split('-').map(Number);
+    return Date.UTC(year!, month! - 1, day!);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
 /** "10.12.2026" -> Date at local midnight. Returns null for invalid or impossible dates. */
 export function parseDate(input: string): Date | null {
   const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(input.trim());

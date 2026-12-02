@@ -21,6 +21,7 @@ import { RequireCompany } from '../../layout/RequireCompany.tsx';
 import '../customers/customers.css';
 import { downloadInvoicePdf, printInvoice } from './invoiceFiles.ts';
 import { PaymentsDialog } from './PaymentsDialog.tsx';
+import { RemindersCard } from './RemindersCard.tsx';
 import './invoices.css';
 
 export function InvoicesPage() {
@@ -260,6 +261,15 @@ function InvoiceArchive({ companyId }: { companyId: number }) {
           <SummaryCard title="ვადაგადაცილებული" bucket={summary.overdue} tone="overdue" />
         </div>
       )}
+
+      <RemindersCard
+        companyId={companyId}
+        version={reloadKey}
+        onSent={(text) => {
+          setBanner({ kind: 'success', text });
+          reload();
+        }}
+      />
 
       <Card padded={false}>
         <div className="list-toolbar invoice-toolbar">

@@ -29,7 +29,7 @@ export interface DocumentCompany {
 }
 
 /** The content of an invoice or a quote, as far as the document needs it. */
-export type DocumentData = Omit<InvoiceDto, 'id' | 'companyId' | 'status' | 'paid' | 'displayStatus' | 'quote' | 'act' | 'createdAt' | 'updatedAt'>;
+export type DocumentData = Omit<InvoiceDto, 'id' | 'companyId' | 'status' | 'paid' | 'displayStatus' | 'quote' | 'act' | 'sentAt' | 'createdAt' | 'updatedAt'>;
 
 export interface DocumentInput {
   invoice: DocumentData;

@@ -35,6 +35,11 @@ export function toCompanyDto(company: Company): CompanyDto {
     defaultVatMode: company.defaultVatMode as VatMode,
     defaultLanguage: company.defaultLanguage as Language,
     defaultPaymentTermId: company.defaultPaymentTermId,
+    smtpHost: company.smtpHost,
+    smtpPort: company.smtpPort,
+    smtpUser: company.smtpUser,
+    smtpFromName: company.smtpFromName,
+    smtpPasswordSet: company.smtpPasswordEnc !== '',
   };
 }
 

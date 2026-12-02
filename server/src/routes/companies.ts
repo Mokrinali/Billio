@@ -10,6 +10,7 @@ import {
   type ImageKind,
 } from '@billio/shared';
 import { sequenceFor } from '../services/numbering.ts';
+import { encryptSecret } from '../services/secret.ts';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
@@ -51,6 +52,21 @@ const companyPatchSchema = z
     defaultVatMode: z.enum(VAT_MODES, 'უცნობი დღგ-ს რეჟიმი'),
     defaultLanguage: z.enum(LANGUAGES, 'უცნობი ენა'),
     defaultPaymentTermId: z.number().int().positive().nullable(),
+    smtpHost: z
+      .string()
+      .trim()
+      .max(200, 'მაქსიმუმ 200 სიმბოლო')
+      .regex(/^[A-Za-z0-9.-]*$/, 'სერვერის მისამართი: მხოლოდ ლათინური ასოები, ციფრები, წერტილი და ტირე (მაგ. smtp.gmail.com)'),
+    smtpPort: z
+      .number('პორტი უნდა იყოს რიცხვი')
+      .int('პორტი უნდა იყოს მთელი რიცხვი')
+      .min(1, 'პორტი 1-დან 65535-მდე')
+      .max(65535, 'პორტი 1-დან 65535-მდე')
+      .nullable(),
+    smtpUser: text(200),
+    smtpFromName: text(200),
+    // Not trimmed: spaces can be part of a password.
+    smtpPassword: z.string().max(500, 'მაქსიმუმ 500 სიმბოლო'),
   })
   .partial()
   .strict();
@@ -104,7 +120,9 @@ companiesRouter.patch('/companies/:id', async (req, res) => {
     if (!term) throw new HttpError(400, 'გადახდის პირობა ვერ მოიძებნა', 'defaultPaymentTermId');
   }
 
-  const company = await prisma.company.update({ where: { id }, data: patch });
+  const { smtpPassword, ...fields } = patch;
+  const data = smtpPassword === undefined ? fields : { ...fields, smtpPasswordEnc: smtpPassword === '' ? '' : encryptSecret(smtpPassword) };
+  const company = await prisma.company.update({ where: { id }, data });
   res.json(toCompanyDto(company));
 });
 

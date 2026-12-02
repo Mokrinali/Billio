@@ -9,4 +9,6 @@ export * from './invoiceMath.ts';
 export * from './amountInWords.ts';
 export * from './invoiceStatus.ts';
 export * from './documents.ts';
+export * from './email.ts';
 export * from './api.ts';
+export * from './reports.ts';

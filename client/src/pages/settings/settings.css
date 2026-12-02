@@ -297,6 +297,27 @@
   font-weight: 400;
 }
 
+/* Email settings */
+.password-field {
+  gap: 0;
+}
+
+.password-field .link-button {
+  align-self: flex-start;
+}
+
+.test-email {
+  display: flex;
+  flex-wrap: wrap;
+  /* The field has no hint, so its input and the button share the bottom line. */
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.test-email .field {
+  flex: 1 1 260px;
+}
+
 /* Companies list */
 .company-list {
   display: flex;
@@ -341,4 +362,22 @@
   .image-upload__preview {
     width: 100%;
   }
+}
+
+/* Backups */
+.backup-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.backup-list {
+  margin-top: var(--space-4);
+}
+
+.backup-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-4);
 }

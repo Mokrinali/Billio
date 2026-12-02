@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { to: '/quotes', label: 'წინადადებები', end: false },
   { to: '/customers', label: 'მყიდველები', end: false },
   { to: '/products', label: 'პროდუქტები', end: false },
+  { to: '/reports', label: 'ანგარიშგება', end: false },
   { to: '/settings', label: 'პარამეტრები', end: false },
 ];
 
