@@ -5,3 +5,6 @@ backups/
 dist/
 .env
 *.log
+desktop/stage/
+desktop/dist/
+client/dist/

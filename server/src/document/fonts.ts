@@ -48,9 +48,17 @@ const FILES: FontFile[] = [
 ];
 
 function fontPath(file: FontFile, weight: number): string {
-  const dir = path.dirname(require.resolve(`${file.pkg}/package.json`));
   const base = file.pkg.replace('@fontsource/', '');
-  return path.join(dir, 'files', `${base}-${file.subset}-${weight}-normal.woff2`);
+  const name = `${base}-${file.subset}-${weight}-normal.woff2`;
+  // The desktop app ships the font files in one folder beside it.
+  if (process.env.BILLIO_FONTS_DIR) return path.join(process.env.BILLIO_FONTS_DIR, name);
+  const dir = path.dirname(require.resolve(`${file.pkg}/package.json`));
+  return path.join(dir, 'files', name);
+}
+
+/** Every font file the documents use, for packing them with the desktop app. */
+export function fontFiles(): string[] {
+  return FILES.flatMap((file) => WEIGHTS.map((weight) => fontPath(file, weight)));
 }
 
 let cached: string | null = null;

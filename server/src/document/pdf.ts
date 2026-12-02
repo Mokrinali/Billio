@@ -1,13 +1,24 @@
-// Turns the invoice HTML into a PDF with Chromium (Playwright). One browser is started on first use
-// and reused; each PDF gets its own short-lived page.
-import { chromium, type Browser } from 'playwright';
+// Turns the invoice HTML into a PDF with Chromium. In the browser version that is Playwright's
+// Chromium: one browser is started on first use and reused, each PDF gets its own short-lived page.
+// The desktop version brings its own Chromium (Electron) and registers it with setPdfRenderer.
+import type { Browser } from 'playwright';
 import { HttpError } from '../http.ts';
+
+/** Renders a self-contained HTML document to an A4 PDF, with the given footer on every page. */
+export type PdfRenderer = (html: string, footerTemplate: string) => Promise<Buffer>;
+let customRenderer: PdfRenderer | null = null;
+
+/** Used by the desktop app: PDFs are then made by Electron instead of Playwright. */
+export function setPdfRenderer(renderer: PdfRenderer): void {
+  customRenderer = renderer;
+}
 
 let browser: Promise<Browser> | null = null;
 
 async function getBrowser(): Promise<Browser> {
   if (!browser) {
-    browser = chromium.launch().catch((error: unknown) => {
+    // Loaded only when needed: the desktop app never uses (or ships) Playwright.
+    browser = import('playwright').then(({ chromium }) => chromium.launch()).catch((error: unknown) => {
       browser = null;
       throw error;
     });
@@ -56,6 +67,7 @@ export function renderPdf(html: string, documentNumber: string): Promise<Buffer>
 }
 
 async function renderPdfNow(html: string, documentNumber: string): Promise<Buffer> {
+  if (customRenderer) return customRenderer(html, footer(documentNumber));
   let instance: Browser;
   try {
     instance = await getBrowser();

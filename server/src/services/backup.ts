@@ -1,17 +1,16 @@
 // Backups: one .zip with the database, the uploaded images (logos, signatures, stamps) and the
 // key that decrypts saved mail passwords. Restoring replaces all of them.
-import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BackupFileDto, BackupKind } from '@billio/shared';
 import { PrismaClient } from '@prisma/client';
 import JSZip from 'jszip';
-import { binEntry } from '../../../scripts/env.mjs';
 import { prisma } from '../db.ts';
 import type { Response } from 'express';
 import { HttpError } from '../http.ts';
 import { asBackgroundJob, waitForIdle } from '../inflight.ts';
+import { localMigrations, migrateDatabase } from '../migrate.ts';
 import { dataDir, projectRoot, uploadsDir } from '../paths.ts';
 import { resetSecretCache } from './secret.ts';
 
@@ -50,14 +49,6 @@ function databaseFile(): string {
   return path.isAbsolute(file) ? file : path.resolve(projectRoot, 'server', 'prisma', file);
 }
 
-function localMigrations(): string[] {
-  const dir = path.join(projectRoot, 'server', 'prisma', 'migrations');
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
-}
 
 async function appliedMigrations(): Promise<string[]> {
   const rows = await prisma.$queryRawUnsafe<{ migration_name: string }[]>(
@@ -370,15 +361,9 @@ async function applyArchive(archive: Archive): Promise<void> {
   }
 
   // An older backup gets the newer tables and columns added.
+  // Done by the app itself (see migrate.ts), so it also works in the desktop version.
   const missing = localMigrations().filter((name) => !archive.manifest.migrations.includes(name));
-  if (missing.length > 0) {
-    const result = spawnSync(process.execPath, [binEntry('prisma'), 'migrate', 'deploy'], {
-      cwd: path.join(projectRoot, 'server'),
-      env: { ...process.env, CHECKPOINT_DISABLE: '1' },
-      encoding: 'utf8',
-    });
-    if (result.status !== 0) throw new Error(`migrate deploy failed:\n${result.stdout}\n${result.stderr}`);
-  }
+  if (missing.length > 0) await migrateDatabase(dbFile);
 }
 
 export interface RestoreResult {

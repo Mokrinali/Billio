@@ -1,0 +1,16 @@
+{
+  "name": "@billio/desktop",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Billio — ინვოისების პროგრამა",
+  "author": "GRAVITA",
+  "type": "module",
+  "main": "main.mjs",
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import { prisma } from './db.ts';
 import { errorHandler, HttpError, notFound } from './http.ts';
@@ -56,6 +57,14 @@ export function createApp() {
   app.use('/api', filesRouter);
 
   app.use('/api', (_req, _res, next) => next(notFound('გვერდი')));
+
+  // The desktop app has no Vite server: the built screens (client/dist) come from here, and every
+  // other address gets index.html, so links like /invoices/12/edit open the right page.
+  const clientDir = process.env.BILLIO_CLIENT_DIR;
+  if (clientDir) {
+    app.use(express.static(clientDir, { index: 'index.html', maxAge: '1h' }));
+    app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
+  }
   app.use(errorHandler);
   return app;
 }
