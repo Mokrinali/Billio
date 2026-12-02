@@ -64,3 +64,22 @@ process.on('SIGTERM', () => stop(0));
 
 start('server', path.join(root, 'server'), [binEntry('tsx'), 'watch', 'src/index.ts']);
 start('client', path.join(root, 'client'), [binEntry('vite')]);
+
+// Billio.cmd asks for the browser to open by itself once the app answers.
+if (process.env.BILLIO_OPEN_BROWSER) void openBrowserWhenReady(`http://127.0.0.1:${process.env.BILLIO_CLIENT_PORT ?? 5173}`);
+
+async function openBrowserWhenReady(url) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    try {
+      if ((await fetch(url)).ok) {
+        const [command, args] =
+          process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+        spawn(command, args, { stdio: 'ignore', detached: true }).unref();
+        return;
+      }
+    } catch {
+      // not up yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}

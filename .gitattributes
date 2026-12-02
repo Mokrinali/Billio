@@ -7,3 +7,5 @@
 *.woff2 binary
 *.xlsx binary
 *.zip binary
+# Windows runs .cmd files with CRLF line endings.
+*.cmd text eol=crlf

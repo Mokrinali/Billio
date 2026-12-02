@@ -5,8 +5,8 @@ import { Card } from '../../components/Card.tsx';
 import type { Evaluation, InvoiceDraft } from './invoiceDraft.ts';
 
 const LABELS = {
-  KA: { invoice: 'ინვოისი', quote: 'კომერციული წინადადება', buyer: 'მყიდველი', name: 'დასახელება', qty: 'რაოდ.', total: 'ჯამი', payable: 'სულ' },
-  EN: { invoice: 'Invoice', quote: 'Commercial offer', buyer: 'Buyer', name: 'Description', qty: 'Qty', total: 'Amount', payable: 'Total' },
+  KA: { invoice: 'ინვოისი', quote: 'კომერციული წინადადება', seller: 'გამყიდველი', buyer: 'მყიდველი', name: 'დასახელება', qty: 'რაოდ.', total: 'ჯამი', payable: 'სულ' },
+  EN: { invoice: 'Invoice', quote: 'Commercial offer', seller: 'Seller', buyer: 'Buyer', name: 'Description', qty: 'Qty', total: 'Amount', payable: 'Total' },
 };
 
 function label(language: Language, key: keyof (typeof LABELS)['KA']): string {
@@ -44,7 +44,9 @@ export function InvoicePreview({ company, draft, evaluation, number, customerNam
         </div>
         <div className="preview__muted">{draft.date ? isoToDisplay(draft.date) : ''}</div>
         <div className="preview__parties">
-          <span>{company.name}</span>
+          <span>
+            {label(lang, 'seller')}: {company.name}
+          </span>
           <span>
             {label(lang, 'buyer')}: {customerName || '—'}
           </span>
