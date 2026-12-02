@@ -277,7 +277,7 @@ async function typeAndSave(scope, label, text, delay = 45) {
   const field = scope.getByLabel(label, { exact: true });
   await type(field, text, delay);
   await field.press('Tab');
-  await scope.locator('.field', { has: field }).getByText('შენახულია ✓').waitFor({ timeout: 8000 }).catch(() => {});
+  await scope.locator('.field', { has: field }).getByText('შენახულია ✓').waitFor({ timeout: 3000 }).catch(() => {});
   await sleep(250);
 }
 async function select(locator, value) {
@@ -386,6 +386,8 @@ await at(6);
 const signatureCard = page.locator('.card', { hasText: 'ხელმოწერა და ბეჭედი' });
 await upload(signatureCard, 'ხელმოწერა', 'signature.svg');
 await upload(signatureCard, 'ბეჭედი', 'stamp.svg');
+// Without this the document keeps an empty line and "ბ.ა." instead of the signature and stamp.
+await click(signatureCard.getByLabel('ავტომატურად ჩაისვას ინვოისში'));
 await end();
 
 // ---------- 5. Numbering, template, colour, QR ----------
@@ -772,7 +774,7 @@ await begin(1);
 await at(1, 0.6);
 await hideSlide();
 await at(3);
-await go('/invoices/new');
+await go(`/invoices/${invoiceId}/edit`);
 await at(5);
 await go('/reports');
 await end();

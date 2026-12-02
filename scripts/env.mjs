@@ -12,11 +12,19 @@ const require = createRequire(path.join(root, 'package.json'));
 export const dataDir = path.join(root, 'data');
 export const dbFile = path.join(dataDir, 'billio.db');
 
+/** See safe-exec.cjs: keeps tools working where Node may not start cmd.exe. Added once. */
+function withSafeExec(nodeOptions = '') {
+  // Forward slashes: inside NODE_OPTIONS a backslash escapes the next character ("C:\Users\n…").
+  const shim = path.join(root, 'scripts', 'safe-exec.cjs').replace(/\\/g, '/');
+  return nodeOptions.includes('safe-exec.cjs') ? nodeOptions : `${nodeOptions} --require "${shim}"`.trim();
+}
+
 export function billioEnv() {
   const tmp = path.join(root, '.cache', 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
   return {
     ...process.env,
+    NODE_OPTIONS: withSafeExec(process.env.NODE_OPTIONS),
     TEMP: tmp,
     TMP: tmp,
     npm_config_cache: path.join(root, '.cache', 'npm'),

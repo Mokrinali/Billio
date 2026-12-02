@@ -1,4 +1,4 @@
-// Starts the whole app with one command: npm run dev
+// Starts the whole app with one command: npm run dev (Billio.cmd runs node scripts/dev.mjs directly)
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
@@ -34,6 +34,8 @@ if (await portInUse(apiPort)) {
 
 setup();
 
+// billioEnv() makes every Node process below load safe-exec.cjs: on computers where starting cmd.exe
+// is not allowed, it keeps Vite (and anything else that tries a shell command) from crashing.
 const env = billioEnv();
 const children = [];
 let stopping = false;
@@ -69,17 +71,31 @@ start('client', path.join(root, 'client'), [binEntry('vite')]);
 if (process.env.BILLIO_OPEN_BROWSER) void openBrowserWhenReady(`http://127.0.0.1:${process.env.BILLIO_CLIENT_PORT ?? 5173}`);
 
 async function openBrowserWhenReady(url) {
-  for (let attempt = 0; attempt < 120; attempt++) {
+  for (let attempt = 0; attempt < 180; attempt++) {
     try {
-      if ((await fetch(url)).ok) {
-        const [command, args] =
-          process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-        spawn(command, args, { stdio: 'ignore', detached: true }).unref();
-        return;
-      }
+      if ((await fetch(url)).ok) break;
     } catch {
       // not up yet
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  // Several ways, since some computers do not allow starting cmd.exe from Node.
+  const ways =
+    process.platform === 'win32'
+      ? [['rundll32.exe', ['url.dll,FileProtocolHandler', url]], ['explorer.exe', [url]], ['cmd.exe', ['/c', 'start', '', url]]]
+      : process.platform === 'darwin'
+        ? [['open', [url]]]
+        : [['xdg-open', [url]]];
+  for (const [command, args] of ways) {
+    try {
+      const child = spawn(command, args, { stdio: 'ignore', detached: true });
+      child.on('error', () => {});
+      child.unref();
+      console.log(`Billio: ${url}`);
+      return;
+    } catch {
+      // try the next way
+    }
+  }
+  console.log(`ბრაუზერი თავისით ვერ გაიხსნა. გახსენი ხელით: ${url}`);
 }
