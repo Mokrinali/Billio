@@ -25,6 +25,8 @@ const env = {
   DATABASE_URL: 'file:' + path.join(checkDir, 'final.db').replace(/\\/g, '/'),
   BILLIO_DATA_DIR: path.join(checkDir, 'data'),
   BILLIO_BACKUP_DIR: path.join(checkDir, 'backups'),
+  // The old-Billio search looks only here, never at the computer's real folders.
+  BILLIO_OLD_SEARCH_ROOTS: path.join(checkDir, 'old-search'),
   PORT: String(API_PORT),
   BILLIO_API_PORT: String(API_PORT),
   BILLIO_CLIENT_PORT: String(CLIENT_PORT),
@@ -147,7 +149,7 @@ try {
   await page.getByRole('link', { name: 'კომპანიის დამატება', exact: true }).click();
   await page.waitForURL('**/settings');
   await page.getByText('კომპანია ჯერ არ არის').waitFor();
-  check(await page.locator('.card', { hasText: 'სარეზერვო ასლი' }).isVisible(), 'no company: settings also offers restoring from a backup');
+  check(await page.locator('.card', { has: page.locator('.card__title', { hasText: /^სარეზერვო ასლი$/ }) }).isVisible(), 'no company: settings also offers restoring from a backup');
   await shot('02-no-company-settings');
 
   await page.getByRole('button', { name: '+ ახალი კომპანია' }).click();

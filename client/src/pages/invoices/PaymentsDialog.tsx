@@ -20,6 +20,8 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
   const [payments, setPayments] = useState<PaymentDto[]>([]);
   const [date, setDate] = useState<string | null>(toIsoDate(new Date()));
   const [amount, setAmount] = useState('');
+  /** The payment whose "delete" was clicked once and now waits for "yes". */
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
   const [errors, setErrors] = useState<{ amount?: string; date?: string; form?: string }>({});
   const [busy, setBusy] = useState(false);
   const [dateInvalid, setDateInvalid] = useState(false);
@@ -44,6 +46,7 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
     if (invoiceId === null) return;
     setInvoice(null);
     setErrors({});
+    setConfirmingId(null);
     setDate(toIsoDate(new Date()));
     load(invoiceId).catch((e) => {
       if (currentId.current === invoiceId) setErrors({ form: errorMessage(e) });
@@ -85,6 +88,7 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
     setErrors({});
     try {
       await api.delete(`/payments/${payment.id}`);
+      setConfirmingId(null);
       onChanged(await load(invoice.id));
     } catch (e) {
       setErrors({ form: errorMessage(e) });
@@ -140,9 +144,27 @@ export function PaymentsDialog({ invoiceId, onClose, onChanged }: PaymentsDialog
                 <li key={payment.id} className="payment-list__item">
                   <span>{isoToDisplay(payment.date)}</span>
                   <b>{money(payment.amount)}</b>
-                  <Button variant="secondary" disabled={busy} onClick={() => void remove(payment)} aria-label={`გადახდის წაშლა: ${isoToDisplay(payment.date)}, ${money(payment.amount)}`}>
-                    წაშლა
-                  </Button>
+                  {/* Asked once in the row: one stray click must not turn a paid invoice into an overdue one. */}
+                  {confirmingId === payment.id ? (
+                    <span className="payment-list__confirm">
+                      <span>წაიშალოს?</span>
+                      <Button variant="danger" disabled={busy} onClick={() => void remove(payment)}>
+                        დიახ, წაშლა
+                      </Button>
+                      <Button variant="secondary" disabled={busy} onClick={() => setConfirmingId(null)}>
+                        არა
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmingId(payment.id)}
+                      aria-label={`გადახდის წაშლა: ${isoToDisplay(payment.date)}, ${money(payment.amount)}`}
+                    >
+                      წაშლა
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

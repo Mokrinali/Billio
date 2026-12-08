@@ -1,4 +1,4 @@
-import type { BackupStateDto, RestoreResultDto } from '@billio/shared';
+import type { BackupStateDto, OldInstallationSearchDto, RestoreResultDto } from '@billio/shared';
 import path from 'node:path';
 import express, { Router } from 'express';
 import fs from 'node:fs';
@@ -14,6 +14,8 @@ import {
   backupFilePath,
   createBackup,
   defaultBackupDir,
+  findOldInstallations,
+  importOldInstallation,
   listBackups,
   restoreBackup,
 } from '../services/backup.ts';
@@ -90,5 +92,30 @@ backupsRouter.post('/backups/restore', express.raw({ type: () => true, limit: MA
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new HttpError(400, 'აირჩიე ასლის ფაილი');
   const name = typeof req.query.name === 'string' ? req.query.name : 'ფაილი';
   const body: RestoreResultDto = await restoreBackup(req.body, name, res);
+  res.json(body);
+});
+
+/** Older Billio copies (the zip version) found on this computer, newest first. */
+backupsRouter.get('/backups/old-installations', async (_req, res) => {
+  const body: OldInstallationSearchDto = await findOldInstallations();
+  res.json(body);
+});
+
+/** Brings everything over from an older Billio's folder, replacing the current data like a restore. */
+backupsRouter.post('/backups/import-old', async (req, res) => {
+  const { dir } = parse(
+    z
+      .object({
+        dir: z
+          .string()
+          // Explorer's "Copy as path" adds quotes.
+          .transform((value) => value.trim().replace(/^"(.*)"$/, '$1').trim())
+          .pipe(z.string().min(1, 'მიუთითე ძველი Billio-ს საქაღალდე').max(500)),
+      })
+      .strict(),
+    req.body,
+  );
+  if (!path.isAbsolute(dir)) throw new HttpError(400, 'მიუთითე სრული მისამართი, მაგ. C:\\Users\\შენი სახელი\\Desktop\\Billio', 'dir');
+  const body: RestoreResultDto = await importOldInstallation(path.resolve(dir), res);
   res.json(body);
 });

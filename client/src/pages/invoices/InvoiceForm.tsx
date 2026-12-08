@@ -91,6 +91,8 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
   const [pendingSave, setPendingSave] = useState<{ status: InvoiceInput['status']; followUp?: FollowUpAction } | null>(null);
   const [editConfirmed, setEditConfirmed] = useState(false);
   const issued = invoice !== null && invoice.status !== 'DRAFT';
+  // The server refuses to change an invoice while an act repeats its details: say so up front.
+  const lockedByAct = Boolean(invoice?.act);
   const [documentBusy, setDocumentBusy] = useState<FollowUpAction | null>(null);
   const busy = saving !== null || documentBusy !== null;
   const [emailOpen, setEmailOpen] = useState(false);
@@ -281,7 +283,9 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
       subtitle={subtitle}
       actions={
         <>
-          {!isQuote && (
+          {/* Only a draft is saved as a draft: on an issued invoice this would quietly take it back out of
+              the reports and reminders. Returning one to draft is a separate action in the list. */}
+          {!isQuote && !issued && (
             <Button variant="secondary" disabled={busy} onClick={() => void save('DRAFT')}>
               {saving === 'DRAFT' ? 'ინახება…' : 'მონახაზად შენახვა'}
             </Button>
@@ -291,7 +295,7 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
               ინვოისად გადაქცევა
             </Button>
           )}
-          <Button disabled={busy} onClick={() => void save('SENT')}>
+          <Button disabled={busy || lockedByAct} onClick={() => void save('SENT')}>
             {saving === 'SENT' ? 'ინახება…' : 'შენახვა'}
           </Button>
           <Button variant="secondary" disabled={busy} onClick={() => documentAction('pdf')}>
@@ -313,11 +317,18 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
           {banner.text}
         </p>
       )}
-      {issued && (
+      {lockedByAct && invoice?.act ? (
         <p className="notice">
-          ეს ინვოისი უკვე გამოწერილია ({DISPLAY_STATUS_LABEL[invoice.displayStatus].toLowerCase()}). ცვლილება შეცვლის დოკუმენტს,
-          რომელიც მყიდველს შეიძლება უკვე ჰქონდეს.
+          ამ ინვოისზე შექმნილია აქტი <Link to={`/acts/${invoice.act.id}`}>№ {invoice.act.number}</Link>, რომელიც ინვოისის მონაცემებს
+          იმეორებს. ინვოისის შესაცვლელად ჯერ აქტი წაშალე, შემდეგ კი თავიდან შექმენი.
         </p>
+      ) : (
+        issued && (
+          <p className="notice">
+            ეს ინვოისი უკვე გამოწერილია ({DISPLAY_STATUS_LABEL[invoice.displayStatus].toLowerCase()}). ცვლილება შეცვლის დოკუმენტს,
+            რომელიც მყიდველს შეიძლება უკვე ჰქონდეს.
+          </p>
+        )
       )}
 
       <div className="editor">

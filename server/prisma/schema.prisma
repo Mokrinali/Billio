@@ -65,6 +65,8 @@ model BankAccount {
   iban      String
   currency  String  @default("GEL") // GEL | USD | EUR
   isDefault Boolean @default(false)
+  // The bank's payment link for this account (e.g. TBC "QR transfer"); the invoice QR opens it.
+  paymentLink String @default("")
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   invoices Invoice[]

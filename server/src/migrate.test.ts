@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { binEntry } from '../../scripts/env.mjs';
-import { localMigrations, migrateDatabase, migrationsDir, statements } from './migrate.ts';
+import { localMigrations, migrateDatabase, migrationsDir, statements, unknownMigrations } from './migrate.ts';
 import { dataDir, projectRoot } from './paths.ts';
 
 const work = path.join(dataDir(), 'migrate-test');
@@ -46,6 +46,18 @@ describe('migrations applied by the app itself (desktop version, restore)', () =
     expect(result[1]).toBe('UPDATE "t" SET "x" = \'y\'');
     expect(result[2]).toMatch(/^CREATE TRIGGER[\s\S]*DELETE FROM "u";\nEND$/);
     expect(result[3]).toBe('DROP TABLE "z"');
+  });
+
+  it('notices a database made by a newer Billio (an older installer run again)', async () => {
+    const file = path.join(work, 'newer.db');
+    expect(await unknownMigrations(file)).toEqual([]); // no database yet
+    const newer = path.join(work, 'newer-migrations');
+    fs.cpSync(migrationsDir(), newer, { recursive: true });
+    fs.mkdirSync(path.join(newer, '29990101000000_future'));
+    fs.writeFileSync(path.join(newer, '29990101000000_future', 'migration.sql'), 'CREATE TABLE "Future" ("id" INTEGER NOT NULL PRIMARY KEY);\n');
+    await migrateDatabase(file, newer);
+    expect(await unknownMigrations(file)).toEqual(['29990101000000_future']);
+    expect(await unknownMigrations(file, newer)).toEqual([]);
   });
 
   it('puts the database back as it was when a migration fails halfway', async () => {

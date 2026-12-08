@@ -8,3 +8,7 @@ dist/
 desktop/stage/
 desktop/dist/
 client/dist/
+
+# Editor settings of whoever works on this copy
+.vscode/
+*.code-workspace

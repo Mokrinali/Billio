@@ -57,6 +57,11 @@ export interface BankAccountDto {
   iban: string;
   currency: Currency;
   isDefault: boolean;
+  /**
+   * The bank's own payment link for this account (e.g. TBC's "QR transfer" link). When set, the
+   * invoice's QR code opens it, so the customer pays from their bank app; empty: the QR holds text.
+   */
+  paymentLink: string;
 }
 
 export interface NumberingDto {
@@ -397,4 +402,17 @@ export interface RestoreResultDto {
   restoredFrom: string;
   /** Null when the database being replaced was damaged and could not be copied. */
   safetyBackup: string | null;
+}
+
+/** An older Billio copy (the zip version) found on this computer. */
+export interface OldInstallationDto {
+  dir: string;
+  /** When its data last changed: local time, "2026-12-02T08:05:09". */
+  modifiedAt: string;
+}
+
+export interface OldInstallationSearchDto {
+  found: OldInstallationDto[];
+  /** The search ran out of time before every place was looked at. */
+  incomplete: boolean;
 }

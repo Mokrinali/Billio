@@ -258,6 +258,16 @@ describe('preparing an email', () => {
     const unfinished = await createInvoice({ status: 'DRAFT', customerId: null, items: [] });
     const response = await call<{ error: string }>('GET', `/invoices/${unfinished.id}/email-draft`);
     expect(response.status).toBe(409);
+    // A draft with a line still at quantity 0: the same rule as finishing it from the list.
+    const zeroLine = await createInvoice({
+      status: 'DRAFT',
+      items: [
+        ...invoiceBody().items,
+        { productId: null, name: 'დასაზუსტებელი', unit: '', quantity: 0, unitPrice: 1000, discountType: null, discountValue: 0 },
+      ],
+    });
+    expect((await call('GET', `/invoices/${zeroLine.id}/email-draft`)).status).toBe(409);
+    expect((await call('POST', `/invoices/${zeroLine.id}/email`, { kind: 'INVOICE', to: 'buh@alfa.ge', subject: 'ა', body: 'ბ' })).status).toBe(409);
     const deleted = await createInvoice();
     await call('DELETE', `/invoices/${deleted.id}`);
     expect((await call('GET', `/invoices/${deleted.id}/email-draft`)).status).toBe(404);

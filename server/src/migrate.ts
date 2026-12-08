@@ -112,6 +112,26 @@ export async function migrateDatabase(databaseFile: string, dir = migrationsDir(
   }
 }
 
+/**
+ * Migrations applied to the database that this version of Billio does not have: the database was
+ * made by a newer Billio (an older installer was run again). This version must not work on it.
+ */
+export async function unknownMigrations(databaseFile: string, dir = migrationsDir()): Promise<string[]> {
+  if (!fs.existsSync(databaseFile)) return [];
+  const client = new PrismaClient({ datasourceUrl: `file:${databaseFile.replace(/\\/g, '/')}?connection_limit=1` });
+  try {
+    const table = await client.$queryRawUnsafe<unknown[]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'");
+    if (table.length === 0) return [];
+    const known = new Set(localMigrations(dir));
+    const applied = await client.$queryRawUnsafe<{ migration_name: string }[]>(
+      'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL',
+    );
+    return applied.map((row) => row.migration_name).filter((name) => !known.has(name));
+  } finally {
+    await client.$disconnect();
+  }
+}
+
 /** Names of the migrations the database at `databaseFile` has not had yet (all of them for a new file). */
 async function pendingMigrations(databaseFile: string, dir: string): Promise<string[]> {
   if (!fs.existsSync(databaseFile)) return localMigrations(dir);

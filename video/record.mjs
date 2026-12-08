@@ -101,6 +101,8 @@ const env = {
   DATABASE_URL: 'file:' + path.join(appDir, 'demo.db').replace(/\\/g, '/'),
   BILLIO_DATA_DIR: path.join(appDir, 'data'),
   BILLIO_BACKUP_DIR: path.join(appDir, 'backups'),
+  // The old-Billio search must not show the real folders of the computer it is recorded on.
+  BILLIO_OLD_SEARCH_ROOTS: path.join(appDir, 'old-search'),
   PORT: String(API_PORT),
   BILLIO_API_PORT: String(API_PORT),
   BILLIO_CLIENT_PORT: String(CLIENT_PORT),
@@ -742,7 +744,7 @@ await end();
 // ---------- 16. Backups ----------
 await go('/settings');
 await begin(16);
-const backupCard = page.locator('.card', { hasText: 'სარეზერვო ასლი' }).last();
+const backupCard = page.locator('.card', { has: page.locator('.card__title', { hasText: /^სარეზერვო ასლი$/ }) }).last();
 await reveal(backupCard.locator('table').first());
 await hover(backupCard.getByRole('cell', { name: 'ავტომატური' }).first());
 await at(1);

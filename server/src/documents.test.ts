@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BankAccountDto, CompanyDto, CustomerDto, InvoiceDto, InvoiceInput, Language } from '@billio/shared';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import QRCode from 'qrcode';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { qrText } from './document/invoiceDocument.ts';
 import { escapeHtml, textOnAccent } from './document/invoiceHtml.ts';
@@ -260,6 +261,50 @@ describe('document HTML', () => {
     const off = await documentHtml((await createInvoice(invoiceBody(1, 'KA'))).id);
     expect(off.html).not.toContain('class="qr"');
     await call('PATCH', `/companies/${companyId}`, { qrEnabled: true });
+  });
+
+  it('QR opens the bank payment link when the account has one, with a caption; text otherwise', async () => {
+    const link = 'https://tbcbank.ge/qr/example-account';
+    const qrOf = async (text: string) => QRCode.toString(text, { type: 'svg', errorCorrectionLevel: 'M', margin: 0 });
+
+    const bad = await call<{ error: string; field?: string }>('PATCH', `/bank-accounts/${bank.id}`, { paymentLink: 'javascript:alert(1)' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.field).toBe('paymentLink');
+    expect((await call('PATCH', `/bank-accounts/${bank.id}`, { paymentLink: 'http://tbcbank.ge/qr/x' })).status).toBe(400);
+
+    const saved = await call<BankAccountDto>('PATCH', `/bank-accounts/${bank.id}`, { paymentLink: `  ${link}  ` });
+    expect(saved.status).toBe(200);
+    expect(saved.body.paymentLink).toBe(link);
+
+    const invoice = await createInvoice(invoiceBody(1, 'KA'));
+    const withLink = await documentHtml(invoice.id);
+    expect(withLink.html).toContain(await qrOf(link));
+    expect(withLink.html).toContain('გადასახდელად დაასკანერე ბანკის აპით');
+    const english = await documentHtml((await createInvoice(invoiceBody(1, 'EN'))).id);
+    expect(english.html).toContain('Scan with your bank app to pay');
+
+    expect((await call('PATCH', `/bank-accounts/${bank.id}`, { paymentLink: 'https://tbcbank.ge/qr\n123' })).status).toBe(400);
+    expect((await call('PATCH', `/bank-accounts/${bank.id}`, { paymentLink: 'https://user:pass@tbcbank.ge/qr' })).status).toBe(400);
+
+    // The account gets another IBAN: the link belonged to the old number and is dropped, so neither
+    // the old invoice nor a new one pairs it with the new IBAN.
+    const changed = await call<BankAccountDto>('PATCH', `/bank-accounts/${bank.id}`, { iban: 'GE60NB0000000123456789' });
+    expect(changed.body.paymentLink).toBe('');
+    const moved = await documentHtml(invoice.id);
+    expect(moved.html).toMatch(/<div class="qr"[^>]*><svg/);
+    expect(moved.html).not.toContain(await qrOf(link));
+    expect(moved.html).not.toContain('დაასკანერე ბანკის აპით');
+    const fresh = await documentHtml((await createInvoice(invoiceBody(1, 'KA'))).id);
+    expect(fresh.html).not.toContain(await qrOf(link));
+    // IBAN and link changed together: the new link is kept.
+    const both = await call<BankAccountDto>('PATCH', `/bank-accounts/${bank.id}`, { iban: 'GE29NB0000000101904917', paymentLink: link });
+    expect(both.body.paymentLink).toBe(link);
+
+    // Emptied: back to the text QR.
+    await call('PATCH', `/bank-accounts/${bank.id}`, { paymentLink: '' });
+    const plain = await documentHtml(invoice.id);
+    expect(plain.html).not.toContain(await qrOf(link));
+    expect(plain.html).not.toContain('class="qr__caption"');
   });
 
   it('uses the chosen template and colour', async () => {

@@ -21,6 +21,7 @@ export function TermTemplatesCard({ companyId, onChanged }: { companyId: number;
   const reload = useCallback(async () => {
     try {
       setTerms(await api.get<TermTemplateDto[]>(`/companies/${companyId}/term-templates`));
+      setLoadError(null);
     } catch (e) {
       setLoadError(errorMessage(e));
     }

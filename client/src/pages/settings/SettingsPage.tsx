@@ -14,6 +14,7 @@ import { EmailSettingsCard } from './EmailSettingsCard.tsx';
 import { EmailTemplatesCard } from './EmailTemplatesCard.tsx';
 import { LogoCard } from './LogoCard.tsx';
 import { NewCompanyDialog } from './NewCompanyDialog.tsx';
+import { OldBillioCard } from './OldBillioCard.tsx';
 import { NumberingCard } from './NumberingCard.tsx';
 import { RequisitesCard } from './RequisitesCard.tsx';
 import { SignatureCard } from './SignatureCard.tsx';
@@ -39,8 +40,9 @@ export function SettingsPage() {
         <Card>
           <EmptyState title="მონაცემები ვერ ჩაიტვირთა" text={error} />
         </Card>
-        {/* If the database itself is damaged, a backup is the way back: keep it reachable here. */}
+        {/* If the database itself is damaged, a backup (or the old Billio's data) is the way back: keep both reachable. */}
         <BackupCard />
+        <OldBillioCard />
       </Page>
     );
   }
@@ -51,6 +53,8 @@ export function SettingsPage() {
   if (companies.length === 0 || activeCompanyId === null) {
     return (
       <Page title="პარამეტრები" subtitle="დასაწყებად დაამატე შენი კომპანია">
+        {/* First: bringing the old Billio's data over is meant for before anything is added here. */}
+        <OldBillioCard searchAtOnce />
         <Card>
           <div className="empty-state">
             <p className="empty-state__title">კომპანია ჯერ არ არის</p>
@@ -77,6 +81,7 @@ export function SettingsPage() {
       <CompanySettings key={activeCompanyId} companyId={activeCompanyId} />
       <CompaniesCard />
       <BackupCard />
+      <OldBillioCard />
       {dialog}
     </Page>
   );

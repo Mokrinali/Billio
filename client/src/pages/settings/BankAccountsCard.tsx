@@ -12,6 +12,9 @@ import { CURRENCY_LABEL } from '../../labels.ts';
 
 const currencyOptions = CURRENCIES.map((value) => ({ value, label: CURRENCY_LABEL[value] }));
 
+const PAYMENT_LINK_HINT =
+  'არასავალდებულო. ბანკის აპიდან გაზიარებული ანგარიშის ბმული (მაგ. TBC: ანგარიში → გაზიარება). ინვოისის QR მას გახსნის, თანხას მყიდველი თვითონ ჩაწერს.';
+
 export function BankAccountsCard({ companyId }: { companyId: number }) {
   const [accounts, setAccounts] = useState<BankAccountDto[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -20,6 +23,7 @@ export function BankAccountsCard({ companyId }: { companyId: number }) {
   const reload = useCallback(async () => {
     try {
       setAccounts(await api.get<BankAccountDto[]>(`/companies/${companyId}/bank-accounts`));
+      setLoadError(null);
     } catch (e) {
       setLoadError(errorMessage(e));
     }
@@ -127,6 +131,16 @@ function BankAccountRow({ account, onChanged }: { account: BankAccountDto; onCha
           options={currencyOptions}
           onSave={(currency) => patch({ currency: currency as Currency })}
         />
+        <div className="form-grid__wide">
+          <AutoSaveField
+            label="გადახდის ბმული (QR)"
+            value={account.paymentLink}
+            spellCheck={false}
+            placeholder="https://"
+            hint={PAYMENT_LINK_HINT}
+            onSave={(paymentLink) => patch({ paymentLink })}
+          />
+        </div>
       </div>
       {error && !confirmOpen && <p className="field__message field__message--error">{error}</p>}
       <ConfirmDialog
@@ -152,6 +166,7 @@ interface Draft {
   bankCode: string;
   iban: string;
   currency: Currency;
+  paymentLink: string;
 }
 
 function NewBankAccount({
@@ -163,7 +178,7 @@ function NewBankAccount({
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<Draft>({ bankName: '', bankCode: '', iban: '', currency: 'GEL' });
+  const [draft, setDraft] = useState<Draft>({ bankName: '', bankCode: '', iban: '', currency: 'GEL', paymentLink: '' });
   const [errors, setErrors] = useState<Partial<Record<keyof Draft | 'form', string>>>({});
   const [busy, setBusy] = useState(false);
 
@@ -210,6 +225,17 @@ function NewBankAccount({
           required
         />
         <Select label="ვალუტა" value={draft.currency} onChange={set('currency')} options={currencyOptions} />
+        <div className="form-grid__wide">
+          <Field
+            label="გადახდის ბმული (QR)"
+            value={draft.paymentLink}
+            onChange={set('paymentLink')}
+            error={errors.paymentLink}
+            spellCheck={false}
+            placeholder="https://"
+            hint={PAYMENT_LINK_HINT}
+          />
+        </div>
       </div>
       {errors.form && <p className="field__message field__message--error">{errors.form}</p>}
       <div className="button-row">

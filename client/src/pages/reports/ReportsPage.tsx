@@ -49,7 +49,10 @@ function Reports({ companyId }: { companyId: number }) {
         if (!cancelled) setReport(data);
       })
       .catch((e) => {
-        if (!cancelled) setError(errorMessage(e));
+        if (cancelled) return;
+        setError(errorMessage(e));
+        // The figures on screen belong to the previous period: never show them under the new dates.
+        setReport(null);
       });
     return () => {
       cancelled = true;

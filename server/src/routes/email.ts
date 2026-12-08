@@ -32,7 +32,7 @@ import { renderPdf } from '../document/pdf.ts';
 import { HttpError, idParam, notFound, parse } from '../http.ts';
 import { getCompanyOr404 } from '../services/companies.ts';
 import { MailError, sendMail } from '../services/mailer.ts';
-import { invoiceInclude, isoDay, todayIso, toInvoiceDto } from './invoices.ts';
+import { draftIsComplete, invoiceInclude, isoDay, todayIso, toInvoiceDto } from './invoices.ts';
 
 export const emailRouter = Router();
 
@@ -127,7 +127,7 @@ type LoadedInvoice = Awaited<ReturnType<typeof liveInvoice>>;
 
 /** A draft can be sent only when it is complete; sending makes it a sent invoice. */
 function ensureSendable(invoice: LoadedInvoice, kind: EmailKind) {
-  if (invoice.status === 'DRAFT' && (!invoice.customerId || invoice.total === 0)) {
+  if (invoice.status === 'DRAFT' && !draftIsComplete(invoice)) {
     throw new HttpError(409, 'მონახაზი ჯერ არ არის დასრულებული: შეავსე მყიდველი და პოზიციები და შეინახე.');
   }
   if (kind === 'REMINDER' && invoice.status === 'DRAFT') {

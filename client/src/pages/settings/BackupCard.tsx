@@ -17,7 +17,7 @@ const KIND_LABEL: Record<BackupKind, string> = {
 };
 
 /** Shown once after the page reloads following a restore. */
-const RESTORED_KEY = 'billio:restored';
+export const RESTORED_KEY = 'billio:restored';
 
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} კბ`;
@@ -77,7 +77,7 @@ export function BackupCard() {
       sessionStorage.setItem(
         RESTORED_KEY,
         result.safetyBackup
-          ? `მონაცემები აღდგა ასლიდან: ${result.restoredFrom}. აღდგენამდე არსებული მდგომარეობა შეინახა ასლად: ${result.safetyBackup}.`
+          ? `მონაცემები აღდგა ასლიდან: ${result.restoredFrom}. აღდგენამდე არსებული მდგომარეობა შენახულია ასლად: ${result.safetyBackup}.`
           : `მონაცემები აღდგა ასლიდან: ${result.restoredFrom}. წინა მონაცემები დაზიანებული იყო და მათი ასლი ვერ შეიქმნა.`,
       );
       window.location.reload();

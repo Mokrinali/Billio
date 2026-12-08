@@ -10,6 +10,13 @@ import { header, mimeParts, startFakeSmtp } from './fake-smtp.mjs';
 /** "2026-12-10" -> "10.12.2026" */
 const isoToDisplay = (iso) => iso.split('-').reverse().join('.');
 
+/** Today plus `offset` days, local time, as "2026-12-10". */
+function localIsoDay(offset) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 const API_PORT = 3101;
 const CLIENT_PORT = 5174;
 const BASE = `http://127.0.0.1:${CLIENT_PORT}`;
@@ -25,6 +32,8 @@ const env = {
   DATABASE_URL: 'file:' + path.join(checkDir, 'check.db').replace(/\\/g, '/'),
   BILLIO_DATA_DIR: path.join(checkDir, 'data'),
   BILLIO_BACKUP_DIR: path.join(checkDir, 'backups'),
+  // The old-Billio search looks only here, never at the computer's real folders.
+  BILLIO_OLD_SEARCH_ROOTS: path.join(checkDir, 'old-search'),
   PORT: String(API_PORT),
   BILLIO_API_PORT: String(API_PORT),
   BILLIO_CLIENT_PORT: String(CLIENT_PORT),
@@ -168,6 +177,10 @@ try {
   await page.goto(BASE + '/settings');
   await page.getByText('კომპანია ჯერ არ არის').waitFor();
   check(await page.getByRole('link', { name: '+ კომპანიის დამატება' }).isVisible(), 'settings: empty state and menu link to add a company');
+  // A fresh install offers the old Billio's data at once (this check searches only its own empty folder).
+  await page.getByText('ამ კომპიუტერზე ძველი Billio ვერ მოიძებნა').waitFor();
+  check(await page.getByLabel('ან ჩაწერე ძველი Billio-ს საქაღალდე').isVisible(), 'settings: fresh install searches for the old Billio and offers a folder field');
+  await page.screenshot({ path: path.join(shots, 'desktop-settings-empty.png'), fullPage: true });
 
   async function createCompany(name) {
     await page.getByRole('button', { name: '+ ახალი კომპანია' }).click();
@@ -272,6 +285,15 @@ try {
   await form.getByRole('button', { name: 'შენახვა' }).click();
   await page.locator('.sub-card', { hasText: 'ძირითადი' }).waitFor();
   check(true, 'settings: bank account added and marked as default');
+  const accountCard = page.locator('.sub-card', { hasText: 'ძირითადი' });
+  const linkField = accountCard.getByLabel('გადახდის ბმული (QR)', { exact: true });
+  await linkField.fill('http://not-secure.example');
+  await linkField.blur();
+  await accountCard.getByText('https://-ით იწყება').waitFor();
+  await linkField.fill('https://tbcbank.ge/qr/check');
+  await linkField.blur();
+  await accountCard.locator('.field', { hasText: 'გადახდის ბმული' }).getByText('შენახულია ✓').waitFor();
+  check(true, 'settings: bank payment link for the QR refuses http and saves https');
 
   // Template, colour and defaults for B
   await page.getByText('ფერადი სათაურით').click();
@@ -807,8 +829,9 @@ try {
     const invoice = await api('POST', `/companies/${companyId}/invoices`, {
       status: 'SENT',
       number: null,
-      date: '2026-12-01',
-      dueDate: '2026-12-11',
+      // Relative to today: fixed dates drift into the archive's date-range check as time passes.
+      date: localIsoDay(0),
+      dueDate: localIsoDay(10),
       customerId: toyota.id,
       bankAccountId: bank.id,
       currency: extra.currency ?? 'GEL',
@@ -1324,7 +1347,7 @@ try {
 
   // Backup -> delete an invoice -> restore -> the invoice is back (the block check)
   await page.goto(BASE + '/settings');
-  const backupCard = page.locator('.card', { hasText: 'სარეზერვო ასლი' });
+  const backupCard = page.locator('.card', { has: page.locator('.card__title', { hasText: /^სარეზერვო ასლი$/ }) });
   await backupCard.locator('table.table').waitFor();
   check(await backupCard.getByRole('cell', { name: 'ავტომატური' }).first().isVisible(), 'backup: the day\'s automatic backup was made at start');
   check(

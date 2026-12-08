@@ -41,6 +41,8 @@ export interface DocumentInput {
   images: { logo: string | null; signature: string | null; stamp: string | null };
   /** QR code as inline SVG, or null when it is off or there is no IBAN. */
   qrSvg: string | null;
+  /** The QR opens the bank's payment link (a caption says to scan it with a bank app). */
+  qrIsPaymentLink?: boolean;
   fontCss: string;
   /** "screen" adds a grey background around the page for viewing in a browser tab. */
   mode: 'pdf' | 'screen';
@@ -89,6 +91,7 @@ const LABELS = {
   bankCode: ['ბანკის კოდი', 'Bank code'],
   iban: ['IBAN', 'IBAN'],
   recipient: ['მიმღები', 'Recipient'],
+  scanToPay: ['გადასახდელად დაასკანერე ბანკის აპით', 'Scan with your bank app to pay'],
   signature: ['ხელმოწერა', 'Signature'],
   stampPlace: ['ბ.ა.', 'L.S.'],
 } as const;
@@ -302,7 +305,13 @@ export function renderInvoiceHtml(input: DocumentInput): string {
           ${invoice.bankCode ? `<p><span class="muted">${label(lang, 'bankCode')}:</span> ${esc(invoice.bankCode)}</p>` : ''}
           <p><span class="muted">IBAN:</span> <b>${esc(formatIban(invoice.iban))}</b></p>
         </div>
-        ${qrSvg ? `<div class="qr" aria-label="QR">${qrSvg}</div>` : ''}
+        ${
+          qrSvg
+            ? `<div class="qr-box"><div class="qr" aria-label="QR">${qrSvg}</div>${
+                input.qrIsPaymentLink ? `<p class="qr__caption">${label(lang, 'scanToPay')}</p>` : ''
+              }</div>`
+            : ''
+        }
       </div>`
     : '';
 
@@ -497,7 +506,9 @@ h1, h2, h3, p { margin: 0; }
 .term p { white-space: pre-line; }
 .bank { display: flex; gap: 4mm; align-items: flex-start; padding: 3mm; border: 0.2mm solid var(--line); border-radius: 2mm; }
 .bank__text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.qr { width: 26mm; height: 26mm; flex: 0 0 auto; }
+.qr-box { flex: 0 0 auto; width: 26mm; }
+.qr { width: 26mm; height: 26mm; }
+.qr__caption { margin: 1mm 0 0; font-size: 6.5pt; line-height: 1.2; text-align: center; color: var(--muted); }
 .qr svg { width: 100%; height: 100%; display: block; }
 
 .totals { width: 100%; border-collapse: collapse; }

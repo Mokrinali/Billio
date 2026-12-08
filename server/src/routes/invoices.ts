@@ -54,6 +54,14 @@ export const invoiceInclude = {
   acts: { where: { deletedAt: null }, select: { id: true, number: true }, orderBy: { id: "desc" as const }, take: 1 },
 } as const;
 
+/**
+ * Whether a saved draft could be a finished invoice: a buyer, a total above 0, every line with a
+ * quantity. The same rule wherever a draft leaves the draft state (status change, sending by mail).
+ */
+export function draftIsComplete(invoice: Pick<Invoice, 'customerId' | 'total'> & { items: Pick<InvoiceItem, 'quantity'>[] }): boolean {
+  return Boolean(invoice.customerId) && invoice.total !== 0 && invoice.items.length > 0 && invoice.items.every((item) => item.quantity !== 0);
+}
+
 export function toInvoiceDto(invoice: InvoiceWithItems): InvoiceDto {
   const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
   const dueDate = invoice.dueDate ? isoDay(invoice.dueDate) : null;

@@ -33,17 +33,36 @@ export function qrText(invoice: InvoiceDto, recipient: string): string {
   return rows.join('\n');
 }
 
+/**
+ * The bank's payment link of the invoice's account. Only while that account still has the IBAN the
+ * invoice shows: a link for a different account must never sit next to these bank details.
+ */
+async function paymentLinkFor(bankAccountId: number | null, iban: string): Promise<string> {
+  if (bankAccountId === null) return '';
+  const account = await prisma.bankAccount.findUnique({ where: { id: bankAccountId }, select: { iban: true, paymentLink: true } });
+  return account && account.iban === iban ? account.paymentLink : '';
+}
+
 export async function loadInvoiceDocument(invoiceId: number, mode: 'pdf' | 'screen') {
   const invoice = await prisma.invoice.findFirst({ where: { id: invoiceId, deletedAt: null }, include: invoiceInclude });
   if (!invoice) throw notFound('ინვოისი');
   const { company, documentCompany, images } = await companyForDocument(invoice.companyId);
   const dto = toInvoiceDto(invoice);
+  const link = company.qrEnabled && dto.iban ? await paymentLinkFor(invoice.bankAccountId, dto.iban) : '';
   const qrSvg =
     company.qrEnabled && dto.iban
-      ? await QRCode.toString(qrText(dto, company.name), { type: 'svg', errorCorrectionLevel: 'M', margin: 0 })
+      ? await QRCode.toString(link || qrText(dto, company.name), { type: 'svg', errorCorrectionLevel: 'M', margin: 0 })
       : null;
 
-  const html = renderInvoiceHtml({ invoice: dto, company: documentCompany, images, qrSvg, fontCss: embeddedFontCss(), mode });
+  const html = renderInvoiceHtml({
+    invoice: dto,
+    company: documentCompany,
+    images,
+    qrSvg,
+    qrIsPaymentLink: Boolean(link),
+    fontCss: embeddedFontCss(),
+    mode,
+  });
   return { html, invoice: dto };
 }
 

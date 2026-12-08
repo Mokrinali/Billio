@@ -35,6 +35,7 @@ if exist ".cache\update-pending" del ".cache\update-pending" >nul 2>nul
 
 node scripts\say.mjs update
 node scripts\update.mjs
+if errorlevel 11 goto :update_half_done
 if not errorlevel 10 goto :start
 node scripts\say.mjs reinstall
 call npm install --ignore-scripts --no-audit
@@ -64,6 +65,12 @@ echo  and then run Billio.cmd again.
 echo.
 start "" https://nodejs.org
 pause
+exit /b 1
+
+:update_half_done
+rem update.mjs has explained in Georgian; a mix of old and new files must not be started.
+pause
+popd
 exit /b 1
 
 :install_failed

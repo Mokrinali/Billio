@@ -23,7 +23,7 @@ import { prisma } from '../db.ts';
 import { attachmentName, toBuffer, XLSX_MIME } from '../excel.ts';
 import { HttpError, idParam, notFound, parse } from '../http.ts';
 import { getCompanyOr404 } from '../services/companies.ts';
-import { dayToDate, ensureNoLiveAct, invoiceInclude, isoDay, todayIso, toInvoiceDto } from './invoices.ts';
+import { dayToDate, draftIsComplete, ensureNoLiveAct, invoiceInclude, isoDay, todayIso, toInvoiceDto } from './invoices.ts';
 
 export const invoiceArchiveRouter = Router();
 
@@ -198,11 +198,7 @@ invoiceArchiveRouter.patch('/invoices/:id/status', async (req, res) => {
   }
   if (status === 'DRAFT') await ensureNoLiveAct(invoice.id, 'მონახაზად დასაბრუნებლად');
   // The same rules as saving a finished invoice: a buyer, a total above 0, every line with a quantity.
-  if (
-    status !== 'DRAFT' &&
-    invoice.status === 'DRAFT' &&
-    (!invoice.customerId || invoice.total === 0 || invoice.items.length === 0 || invoice.items.some((item) => item.quantity === 0))
-  ) {
+  if (status !== 'DRAFT' && invoice.status === 'DRAFT' && !draftIsComplete(invoice)) {
     throw new HttpError(409, 'მონახაზი ჯერ არ არის დასრულებული: გახსენი, შეავსე მყიდველი და პოზიციები და შეინახე.');
   }
   if (status === 'SENT' && invoice.total > 0 && paid >= invoice.total) {

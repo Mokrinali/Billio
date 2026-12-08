@@ -239,4 +239,15 @@ function checkForUpdates() {
     mainWindow.close();
   });
   autoUpdater.checkForUpdates().catch((error) => log('update check failed', error));
+  // Billio may stay open for days: look again every few hours. Once one is downloaded, the dialog
+  // above has been shown; later checks only find the same version and do nothing.
+  let offered = false;
+  autoUpdater.once('update-downloaded', () => {
+    offered = true;
+  });
+  setInterval(() => {
+    if (!offered) autoUpdater.checkForUpdates().catch((error) => log('update check failed', error));
+  }, UPDATE_CHECK_HOURS * 60 * 60 * 1000).unref();
 }
+
+const UPDATE_CHECK_HOURS = 6;

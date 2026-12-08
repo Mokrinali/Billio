@@ -17,8 +17,26 @@ function toDto(account: BankAccount): BankAccountDto {
     iban: account.iban,
     currency: account.currency as Currency,
     isDefault: account.isDefault,
+    paymentLink: account.paymentLink,
   };
 }
+
+/** Empty, or a web address (https) from the bank: it ends up inside a QR code people scan. */
+const paymentLink = z
+  .string()
+  .trim()
+  .max(500, 'მაქსიმუმ 500 სიმბოლო')
+  .refine((value) => {
+    if (!value) return true;
+    // URL() quietly drops tabs and line breaks, but the QR would carry the text as written.
+    if (/\s/.test(value)) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }, 'ჩასვი ბანკის აპიდან გაზიარებული ბმული, რომელიც https://-ით იწყება');
 
 const fields = {
   bankName: z.string().trim().min(1, 'ბანკის სახელი სავალდებულოა').max(200, 'მაქსიმუმ 200 სიმბოლო'),
@@ -29,10 +47,11 @@ const fields = {
     .refine((value) => value.length > 0, 'IBAN სავალდებულოა')
     .refine(isValidIban, 'IBAN არასწორია. შეამოწმე ასოები და ციფრები.'),
   currency: z.enum(CURRENCIES, 'უცნობი ვალუტა'),
+  paymentLink,
 };
 
 const createSchema = z
-  .object({ ...fields, bankCode: fields.bankCode.default(''), currency: fields.currency.default('GEL') })
+  .object({ ...fields, bankCode: fields.bankCode.default(''), currency: fields.currency.default('GEL'), paymentLink: paymentLink.default('') })
   .strict();
 
 const patchSchema = z
@@ -73,6 +92,9 @@ bankAccountsRouter.post('/companies/:id/bank-accounts', async (req, res) => {
 bankAccountsRouter.patch('/bank-accounts/:id', async (req, res) => {
   const account = await accountOr404(idParam(req.params.id));
   const patch = parse(patchSchema, req.body);
+  // The bank's link belongs to one account number: a new IBAN without a new link drops the old one,
+  // so a QR never pays into the previous account.
+  if (patch.iban !== undefined && patch.iban !== account.iban && patch.paymentLink === undefined) patch.paymentLink = '';
   const updated = await prisma.$transaction(async (tx) => {
     if (patch.isDefault) {
       await tx.bankAccount.updateMany({ where: { companyId: account.companyId }, data: { isDefault: false } });

@@ -146,13 +146,18 @@ export function ActPage() {
         confirmLabel="წაშლა"
         danger
         busy={busy}
+        // Shown in the dialog itself: a message behind it would not be seen.
+        error={banner?.kind === 'error' ? banner.text : null}
         onConfirm={() =>
           void run(async () => {
             await api.delete(`/acts/${act.id}`);
             navigate(`/invoices/${act.invoice.id}/edit`, { state: { saved: `აქტი № ${act.number} წაიშალა` } });
           })
         }
-        onCancel={() => setConfirmDelete(false)}
+        onCancel={() => {
+          setConfirmDelete(false);
+          setBanner(null);
+        }}
       />
     </Page>
   );

@@ -723,3 +723,11 @@
 .email-attachment {
   overflow-wrap: anywhere;
 }
+
+.payment-list__confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
