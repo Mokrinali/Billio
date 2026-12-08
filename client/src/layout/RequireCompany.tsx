@@ -30,10 +30,19 @@ export function RequireCompany({ title, children }: { title: string; children: (
         <Card>
           <div className="empty-state">
             <p className="empty-state__title">ჯერ დაამატე კომპანია</p>
-            <p className="empty-state__text">მყიდველები და ინვოისები კომპანიას ეკუთვნის.</p>
-            <Link to="/settings" className="button button--primary">
-              კომპანიის დამატება
-            </Link>
+            <p className="empty-state__text">
+              მყიდველები და ინვოისები კომპანიას ეკუთვნის. თუ ადრე Billio-ს ძველი ვერსიით მუშაობდი, ჯერ იქიდან გადმოიტანე ყველაფერი:
+              გადმოტანა ამ პროგრამის მონაცემებს ცვლის.
+            </p>
+            {/* Both lead to the settings page, where the old-Billio card comes first and searches at once. */}
+            <div className="button-row">
+              <Link to="/settings" className="button button--primary">
+                ძველი Billio-დან გადმოტანა
+              </Link>
+              <Link to="/settings" className="button button--secondary">
+                კომპანიის დამატება
+              </Link>
+            </div>
           </div>
         </Card>
       </Page>

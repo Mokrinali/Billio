@@ -141,6 +141,7 @@ try {
     await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
     const ok = await visible(page.getByText('ჯერ დაამატე კომპანია'));
     check(ok && (await page.getByRole('link', { name: 'კომპანიის დამატება', exact: true }).isVisible()), `no company: ${url} asks to add a company first`);
+    check(await page.getByRole('link', { name: 'ძველი Billio-დან გადმოტანა', exact: true }).isVisible(), `no company: ${url} offers bringing the old Billio's data over`);
   }
   await shot('01-no-company-invoices');
 
