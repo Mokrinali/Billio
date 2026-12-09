@@ -41,11 +41,33 @@ export function toCompanyDto(company: Company): CompanyDto {
     smtpUser: company.smtpUser,
     smtpFromName: company.smtpFromName,
     smtpPasswordSet: company.smtpPasswordEnc !== '',
+    rsUser: company.rsUser,
+    rsPasswordSet: company.rsPasswordEnc !== '',
+    rsServiceUser: company.rsServiceUser,
+    rsServicePasswordSet: company.rsServicePasswordEnc !== '',
+    rsStartAddress: company.rsStartAddress,
+    rsWaybillEnabled: rsWaybillEnabled(company),
+    rsTaxDocumentEnabled: rsTaxDocumentEnabled(company),
   };
 }
 
-export function toCompanyListItem(company: Pick<Company, 'id' | 'name'>): CompanyListItem {
-  return { id: company.id, name: company.name };
+type RsFields = Pick<Company, 'rsUser' | 'rsPasswordEnc' | 'rsServiceUser' | 'rsServicePasswordEnc'>;
+
+export const rsWaybillEnabled = (company: RsFields) => company.rsServiceUser !== '' && company.rsServicePasswordEnc !== '';
+export const rsTaxDocumentEnabled = (company: RsFields) => company.rsUser !== '' && company.rsPasswordEnc !== '';
+
+/** The fields a company list item needs. */
+export const companyListSelect = {
+  id: true,
+  name: true,
+  rsUser: true,
+  rsPasswordEnc: true,
+  rsServiceUser: true,
+  rsServicePasswordEnc: true,
+} as const;
+
+export function toCompanyListItem(company: Pick<Company, 'id' | 'name'> & RsFields): CompanyListItem {
+  return { id: company.id, name: company.name, rsEnabled: rsWaybillEnabled(company) || rsTaxDocumentEnabled(company) };
 }
 
 /**

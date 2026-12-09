@@ -12,3 +12,4 @@ export * from './documents.ts';
 export * from './email.ts';
 export * from './api.ts';
 export * from './reports.ts';
+export * from './rs.ts';

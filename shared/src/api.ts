@@ -9,6 +9,8 @@ import type { EmailKind, EmailLanguage, EmailTemplateText } from './email.ts';
 export interface CompanyListItem {
   id: number;
   name: string;
+  /** RS access is filled in: the RS menu and buttons are shown for this company. */
+  rsEnabled: boolean;
 }
 
 export interface CompanyDto {
@@ -39,13 +41,38 @@ export interface CompanyDto {
   smtpUser: string;
   smtpFromName: string;
   smtpPasswordSet: boolean;
+  /** RS login (for tax documents). The passwords never leave the server. */
+  rsUser: string;
+  rsPasswordSet: boolean;
+  /** RS service user (for waybills). */
+  rsServiceUser: string;
+  rsServicePasswordSet: boolean;
+  /** Where goods leave from: the start address of every RS document. */
+  rsStartAddress: string;
+  /** Waybills can be issued (service user and password are set). */
+  rsWaybillEnabled: boolean;
+  /** Tax documents can be issued (login and password are set). */
+  rsTaxDocumentEnabled: boolean;
 }
 
 /** Fields of a company that can be changed one by one. */
 export type CompanyPatch = Partial<
-  Omit<CompanyDto, 'id' | 'logoUrl' | 'signatureUrl' | 'stampUrl' | 'smtpPasswordSet'> & {
+  Omit<
+    CompanyDto,
+    | 'id'
+    | 'logoUrl'
+    | 'signatureUrl'
+    | 'stampUrl'
+    | 'smtpPasswordSet'
+    | 'rsPasswordSet'
+    | 'rsServicePasswordSet'
+    | 'rsWaybillEnabled'
+    | 'rsTaxDocumentEnabled'
+  > & {
     /** Stored encrypted; an empty string removes it. */
     smtpPassword: string;
+    rsPassword: string;
+    rsServicePassword: string;
   }
 >;
 
@@ -120,6 +147,8 @@ export interface ProductDto {
   currency: Currency;
   vatMode: VatMode;
   note: string;
+  /** RS unit of measure set for this product; null: guessed from `unit` (see guessRsUnit). */
+  rsUnitId: number | null;
   archived: boolean;
   /** Invoice and quote lines that use this product. */
   usageCount: number;

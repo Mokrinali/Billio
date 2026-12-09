@@ -4,6 +4,7 @@ import {
   IMPORT_FIELDS,
   PRODUCT_LIMITS,
   PRODUCT_UNITS,
+  RS_UNITS,
   VAT_MODE_LABEL,
   VAT_MODES,
   parseProductRow,
@@ -38,6 +39,7 @@ function toDto(product: ProductWithUsage): ProductDto {
     currency: product.currency as Currency,
     vatMode: product.vatMode as VatMode,
     note: product.note,
+    rsUnitId: product.rsUnitId,
     archived: product.archivedAt !== null,
     usageCount: product._count.invoiceItems + product._count.quoteItems,
   };
@@ -60,12 +62,21 @@ const fields = {
   note: z.string().trim().max(PRODUCT_LIMITS.noteMaxLength, `მაქსიმუმ ${PRODUCT_LIMITS.noteMaxLength} სიმბოლო`),
 };
 
+/** An RS unit id from RS_UNITS, or null (guess from the unit text). */
+function rsUnitIdSchema() {
+  return z
+    .number()
+    .int()
+    .refine((id) => RS_UNITS.some((unit) => unit.id === id), 'უცნობი ერთეული')
+    .nullable();
+}
+
 const createSchema = z
-  .object({ ...fields, unit: fields.unit.default(''), note: fields.note.default('') })
+  .object({ ...fields, unit: fields.unit.default(''), note: fields.note.default(''), rsUnitId: rsUnitIdSchema().optional() })
   .strict();
 
 const patchSchema = z
-  .object({ ...fields, archived: z.boolean() })
+  .object({ ...fields, rsUnitId: rsUnitIdSchema(), archived: z.boolean() })
   .partial()
   .strict();
 

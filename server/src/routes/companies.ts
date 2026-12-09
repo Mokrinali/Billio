@@ -17,12 +17,14 @@ import {
 } from '@billio/shared';
 import { peekNumber, sequenceFor } from '../services/numbering.ts';
 import { encryptSecret } from '../services/secret.ts';
+import { forgetRsSession } from '../services/rs/eapi.ts';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
 import { HttpError, idParam, notFound, parse } from '../http.ts';
 import { deleteCompanyImages, deleteImage, saveImage } from '../images.ts';
 import {
+  companyListSelect,
   createCompany,
   getActiveCompanyId,
   getCompanyOr404,
@@ -80,6 +82,11 @@ const companyPatchSchema = z
     smtpFromName: text(200),
     // Not trimmed: spaces can be part of a password.
     smtpPassword: z.string().max(500, 'მაქსიმუმ 500 სიმბოლო'),
+    rsUser: text(100),
+    rsPassword: z.string().max(200, 'მაქსიმუმ 200 სიმბოლო'),
+    rsServiceUser: text(100),
+    rsServicePassword: z.string().max(200, 'მაქსიმუმ 200 სიმბოლო'),
+    rsStartAddress: text(300),
   })
   .partial()
   .strict();
@@ -105,7 +112,7 @@ const numberingPatchSchema = z
 // List and create
 
 companiesRouter.get('/companies', async (_req, res) => {
-  const companies = await prisma.company.findMany({ orderBy: { id: 'asc' }, select: { id: true, name: true } });
+  const companies = await prisma.company.findMany({ orderBy: { id: 'asc' }, select: companyListSelect });
   res.json(companies.map(toCompanyListItem));
 });
 
@@ -133,9 +140,20 @@ companiesRouter.patch('/companies/:id', async (req, res) => {
     if (!term) throw new HttpError(400, 'გადახდის პირობა ვერ მოიძებნა', 'defaultPaymentTermId');
   }
 
-  const { smtpPassword, ...fields } = patch;
-  const data = smtpPassword === undefined ? fields : { ...fields, smtpPasswordEnc: smtpPassword === '' ? '' : encryptSecret(smtpPassword) };
+  const { smtpPassword, rsPassword, rsServicePassword, ...fields } = patch;
+  const secret = (plain: string | undefined) => (plain === undefined ? undefined : plain === '' ? '' : encryptSecret(plain));
+  const data = {
+    ...fields,
+    smtpPasswordEnc: secret(smtpPassword),
+    rsPasswordEnc: secret(rsPassword),
+    rsServicePasswordEnc: secret(rsServicePassword),
+    // A different RS login is a different account: the remembered device (SMS) belongs to the old one.
+    ...(fields.rsUser !== undefined || rsPassword !== undefined ? { rsDeviceCode: '' } : {}),
+  };
   const company = await prisma.company.update({ where: { id }, data });
+  if (fields.rsUser !== undefined || rsPassword !== undefined || fields.rsServiceUser !== undefined || rsServicePassword !== undefined) {
+    forgetRsSession(id);
+  }
   res.json(toCompanyDto(company));
 });
 

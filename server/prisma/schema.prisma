@@ -43,9 +43,23 @@ model Company {
   smtpPasswordEnc String @default("") // encrypted, never returned to the client
   smtpFromName    String @default("")
 
+  // RS.ge (revenue service). Empty user = the RS module is off for this company.
+  // rsUser/rsPasswordEnc: the company's normal RS login, used for tax documents (eapi.rs.ge).
+  // rsDeviceCode: remembered after the one-time SMS code, so later logins need no SMS.
+  // rsServiceUser/rsServicePasswordEnc: the RS "service user" the waybill service requires.
+  rsUser               String @default("")
+  rsPasswordEnc        String @default("") // encrypted, never returned to the client
+  rsDeviceCode         String @default("")
+  rsServiceUser        String @default("")
+  rsServicePasswordEnc String @default("") // encrypted, never returned to the client
+  rsStartAddress       String @default("")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  rsDocuments     RsDocument[]
+  rsDrivers       RsDriver[]
+  rsCars          RsCar[]
   bankAccounts    BankAccount[]
   numberSequences NumberSequence[]
   customers       Customer[]
@@ -104,12 +118,25 @@ model Customer {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  invoices Invoice[]
-  quotes   Quote[]
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices  Invoice[]
+  quotes    Quote[]
+  addresses CustomerAddress[]
 
   @@index([companyId, name])
   @@index([companyId, taxId])
+}
+
+// Delivery addresses used on RS documents for this customer, offered again next time.
+model CustomerAddress {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  address    String
+  lastUsedAt DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, address])
 }
 
 model Product {
@@ -121,6 +148,7 @@ model Product {
   currency   String    @default("GEL") // GEL | USD | EUR
   vatMode    String    @default("INCLUDED") // INCLUDED | ADDED | NONE
   note       String    @default("")
+  rsUnitId   Int? // RS unit of measure (see RS_UNITS); null: guessed from `unit`
   archivedAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
@@ -197,6 +225,7 @@ model Invoice {
   payments    Payment[]
   acts        Act[]
   emailLogs   EmailLog[]
+  rsDocuments RsDocument[]
 
   @@unique([companyId, number])
   @@index([companyId, date])
@@ -217,8 +246,9 @@ model InvoiceItem {
   discountValue Int     @default(0)
   lineTotal     Int     @default(0) // minor units, after line discount
 
-  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  invoice Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  rsItems RsDocumentItem[]
 
   @@index([invoiceId, position])
 }
@@ -347,6 +377,75 @@ model EmailLog {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
   @@index([invoiceId])
+}
+
+// A waybill or tax document made on RS from an invoice. RS keeps the real document; this row links
+// it to the invoice and records which quantities it carries, so partial shipments add up.
+model RsDocument {
+  id        Int    @id @default(autoincrement())
+  companyId Int
+  invoiceId Int?
+  kind      String // WAYBILL | TAX_DOCUMENT
+  rsId      Int // the document's ID on RS
+  number    String @default("") // given by RS on activation
+  // WAYBILL: 0 saved, 1 active, 2 closed, 8 sent to carrier, -1 deleted, -2 cancelled.
+  // TAX_DOCUMENT: RS SELLER_ACTION: 0 saved, 1 active, 2 cancellation requested, 3 corrected, -1 deleted.
+  status    Int    @default(0)
+  type      Int // RS type: 2 with transport, 3 without transport
+  buyerTin  String @default("")
+  buyerName String @default("")
+  amount    Int    @default(0) // GEL tetri
+  // Exchange rate used (lari per unit, × 10000), 10000 for GEL invoices.
+  rate      Int    @default(10000)
+  beginDate DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  items   RsDocumentItem[]
+
+  @@unique([companyId, kind, rsId])
+  @@index([invoiceId])
+}
+
+model RsDocumentItem {
+  id            Int  @id @default(autoincrement())
+  documentId    Int
+  invoiceItemId Int?
+  quantity      Int // thousandths
+
+  document    RsDocument   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  invoiceItem InvoiceItem? @relation(fields: [invoiceItemId], references: [id], onDelete: SetNull)
+
+  @@index([documentId])
+  @@index([invoiceItemId])
+}
+
+// Drivers used on RS documents, offered again next time.
+model RsDriver {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  tin        String // personal number (or passport number of a foreigner)
+  name       String
+  foreign    Boolean  @default(false)
+  carNumber  String   @default("") // the car this driver drove last time
+  lastUsedAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, tin])
+}
+
+model RsCar {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  number     String
+  lastUsedAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, number])
 }
 
 // Single row (id = 1) with app-wide settings.
