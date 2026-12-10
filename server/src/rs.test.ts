@@ -84,6 +84,7 @@ function setChild(node: XmlNode, name: string, value: string): void {
 
 /** Tax documents "on RS", by id. */
 const taxDocuments = new Map<number, Record<string, unknown>>();
+let nextTaxId = 555;
 
 function installFakeRs(): void {
   for (const mock of Object.values(rs)) mock.mockReset();
@@ -123,7 +124,7 @@ function installFakeRs(): void {
   rs.eapi.mockImplementation(async (_company, path: string, body: Record<string, unknown>) => {
     if (path === '/Invoice/ActivateInvoice') {
       const document = body.INVOICE as Record<string, unknown>;
-      const id = 555 + taxDocuments.size;
+      const id = nextTaxId++;
       taxDocuments.set(id, { ...document, ID: id, INV_SERIE: 'ეა', INV_NUMBER: String(id), NAME_BUYER: 'შპს ალფა', SELLER_ACTION: 1 });
       return { INVOICE_ID: id };
     }
@@ -136,8 +137,14 @@ function installFakeRs(): void {
       return null;
     }
     if (path === '/Invoice/ListInvoices') {
-      const fields = ['ID', 'INV_SERIE', 'INV_NUMBER', 'SELLER_ACTION', 'INV_TYPE', 'TIN_BUYER', 'NAME_BUYER', 'AMOUNT_FULL', 'CREATE_DATE'];
-      return { Data: { Fields: fields, Rows: [...taxDocuments.values()].map((doc) => fields.map((field) => doc[field] ?? '')) } };
+      // As the RS test env answers: no INV_TYPE / TIN_BUYER, the partner as "name(tin)", the type only by name.
+      const fields = ['ID', 'INV_SERIE', 'INV_NUMBER', 'SELLER_ACTION', 'INV_TYPE_NAME', 'BUYER', 'AMOUNT_FULL', 'CREATE_DATE'];
+      const row = (doc: Record<string, unknown>): Record<string, unknown> => ({
+        ...doc,
+        INV_TYPE_NAME: doc.INV_TYPE === 3 ? 'ტრანსპორტირების გარეშე' : 'ტრანსპორტირებით',
+        BUYER: `${doc.NAME_BUYER}(${doc.TIN_BUYER})`,
+      });
+      return { Data: { Fields: fields, Rows: [...taxDocuments.values()].map((doc) => fields.map((field) => row(doc)[field] ?? null)) } };
     }
     throw new Error(`unexpected eAPI call ${path}`);
   });
@@ -535,6 +542,21 @@ describe('tax document', () => {
     expect((await draft(invoice.id, 'TAX_DOCUMENT')).body.lines.map((line) => line.remaining)).toEqual([10000, 2000]);
   });
 
+  it('sends "other" transport as TRANS_TYPE 3 with the description', async () => {
+    const withVat = await createInvoice();
+    const input = waybillInput(withVat, {
+      kind: 'TAX_DOCUMENT',
+      transportMode: 'OTHER',
+      transportText: 'კურიერი',
+      lines: [{ invoiceItemId: withVat.items[0]!.id, quantity: 1000, rsUnitId: 2 }],
+    });
+    expect((await call('POST', `/invoices/${withVat.id}/rs-documents`, input)).status).toBe(201);
+    const sent = (rs.eapi.mock.calls.find((args) => args[1] === '/Invoice/ActivateInvoice')![2] as { INVOICE: Record<string, unknown> }).INVOICE;
+    expect(sent).toMatchObject({ INV_TYPE: 2, TRANS_TYPE: 3, TRANS_TYPE_TXT: 'კურიერი' });
+    expect(sent.TRANS_CAR_NO).toBeUndefined();
+    expect((sent.INVOICE_GOODS as Record<string, unknown>[])[0]).toMatchObject({ VAT_TYPE: 0 });
+  });
+
   it('fails clearly when RS returns no id', async () => {
     rs.eapi.mockResolvedValue({});
     const input = waybillInput(invoice, { kind: 'TAX_DOCUMENT', type: 3, lines: [{ invoiceItemId: invoice.items[0]!.id, quantity: 1000, rsUnitId: 2 }] });
@@ -577,6 +599,8 @@ describe('lists', () => {
     expect(response.body.find((item) => item.rsId === 900)).toMatchObject({
       number: 'ეა 900',
       amount: 1234,
+      type: 3,
+      partnerTin: '405006461',
       partnerName: 'შპს ალფა',
       createDate: '2026-12-05T10:00:00',
       invoice: null,

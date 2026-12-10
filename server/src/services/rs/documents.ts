@@ -455,7 +455,8 @@ async function activateTaxDocument(company: Company, input: RsCreateInput, lines
             TRANS_CAR_MODEL: input.carNumber.trim().toUpperCase(),
             TRANS_CAR_NO: input.carNumber.trim().toUpperCase(),
           }
-        : { TRANS_TYPE: 4, TRANS_TYPE_TXT: input.transportText.trim() }
+        : // 3 = "other", described in TRANS_TYPE_TXT (verified on the RS test env; 4 is railway and needs a car number)
+          { TRANS_TYPE: 3, TRANS_TYPE_TXT: input.transportText.trim() }
       : {};
   const document = {
     ID: 0,
@@ -532,7 +533,8 @@ export function waybillDto(node: XmlNode): RsRemoteDocumentDto {
     amount: Math.round(num(childText(node, 'FULL_AMOUNT')) * 100),
     comment: childText(node, 'COMMENT') || childText(node, 'WAYBILL_COMMENT'),
     createDate: normalizeRsDate(childText(node, 'CREATE_DATE')),
-    activateDate: normalizeRsDate(childText(node, 'ACTIVATE_DATE')),
+    // RS fills ACTIVATE_DATE with the create time even on a saved (not yet active) waybill.
+    activateDate: status === 0 ? null : normalizeRsDate(childText(node, 'ACTIVATE_DATE')),
     beginDate: normalizeRsDate(childText(node, 'BEGIN_DATE')),
     closeDate: normalizeRsDate(childText(node, 'CLOSE_DATE')),
     confirmed: childText(node, 'IS_CONFIRMED') === '1',
@@ -550,20 +552,37 @@ function pick(record: Record<string, unknown>, ...names: string[]): unknown {
 const taxNumber = (record: Record<string, unknown>) =>
   [str(pick(record, 'INV_SERIE')), str(pick(record, 'INV_NUMBER'))].filter((part) => part !== '' && part !== '0').join(' ');
 
+/** ListInvoices gives the partner as one text, "name(tin)". */
+function nameAndTin(value: unknown): { name: string; tin: string } {
+  const text = str(value);
+  const match = /^(.*)\(([^()]*)\)$/.exec(text);
+  return match ? { name: match[1]!.trim(), tin: match[2]!.trim() } : { name: text, tin: '' };
+}
+
+/** ListInvoices has no INV_TYPE, only its name ("ტრანსპორტირებით" / "ტრანსპორტირების გარეშე"). */
+function taxType(record: Record<string, unknown>): number {
+  const type = num(pick(record, 'INV_TYPE'));
+  if (type) return type;
+  const name = str(pick(record, 'INV_TYPE_NAME'));
+  return name.includes('გარეშე') ? 3 : name.includes('ტრანსპორტირებით') ? 2 : 0;
+}
+
 export function taxDocumentDto(record: Record<string, unknown>): RsRemoteDocumentDto {
   const status = num(pick(record, 'SELLER_ACTION'));
   const goods = (Array.isArray(record.INVOICE_GOODS) ? record.INVOICE_GOODS : []) as Record<string, unknown>[];
+  const seller = nameAndTin(pick(record, 'SELLER'));
+  const buyer = nameAndTin(pick(record, 'BUYER'));
   return {
     kind: 'TAX_DOCUMENT',
     rsId: num(pick(record, 'ID')),
     number: taxNumber(record),
     status,
     statusText: str(pick(record, 'SELLER_ACTION_TXT')) || rsStatusLabel('TAX_DOCUMENT', status),
-    type: num(pick(record, 'INV_TYPE')),
-    sellerTin: str(pick(record, 'TIN_SELLER')),
-    sellerName: str(pick(record, 'NAME_SELLER', 'SELLER_NAME')),
-    buyerTin: str(pick(record, 'TIN_BUYER')),
-    buyerName: str(pick(record, 'NAME_BUYER', 'BUYER_NAME')),
+    type: taxType(record),
+    sellerTin: str(pick(record, 'TIN_SELLER')) || seller.tin,
+    sellerName: str(pick(record, 'NAME_SELLER', 'SELLER_NAME')) || seller.name,
+    buyerTin: str(pick(record, 'TIN_BUYER')) || buyer.tin,
+    buyerName: str(pick(record, 'NAME_BUYER', 'BUYER_NAME')) || buyer.name,
     startAddress: str(pick(record, 'TRANS_START_ADDRESS')),
     endAddress: str(pick(record, 'TRANS_END_ADDRESS')),
     driverTin: str(pick(record, 'TRANS_DRIVER_TIN')),
@@ -796,7 +815,7 @@ export async function listRemote(companyId: number, kind: RsKind, side: RsSide, 
         partnerName: childText(row, side === 'issued' ? 'BUYER_NAME' : 'SELLER_NAME'),
         amount: Math.round(num(childText(row, 'FULL_AMOUNT')) * 100),
         createDate: normalizeRsDate(childText(row, 'CREATE_DATE')),
-        activateDate: normalizeRsDate(childText(row, 'ACTIVATE_DATE')),
+        activateDate: status === 0 ? null : normalizeRsDate(childText(row, 'ACTIVATE_DATE')),
         endAddress: childText(row, 'END_ADDRESS'),
         carNumber: childText(row, 'CAR_NUMBER'),
         confirmed: childText(row, 'IS_CONFIRMED') === '1',
