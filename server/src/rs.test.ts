@@ -18,6 +18,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from './http.ts';
 import { normalizeRsDate, taxDocumentDto, unitPriceGel, waybillDto } from './services/rs/documents.ts';
+import { issuedWindows } from './services/rs/waybillApi.ts';
 import { childText, find, parseXml, type XmlNode } from './services/rs/xml.ts';
 import { useTestApi } from './test/helpers.ts';
 
@@ -570,6 +571,17 @@ describe('tax document', () => {
 
 describe('lists', () => {
   const list = (query: string) => call<RsListItemDto[]>('GET', `/companies/${companyId}/rs/list?${query}`);
+
+  it('splits an issued-waybill period into RS-sized (≤ 72 h) windows', () => {
+    expect(issuedWindows('2026-12-10T00:00:00', '2026-12-10T23:59:59')).toEqual([['2026-12-10T00:00:00', '2026-12-10T23:59:59']]);
+    expect(issuedWindows('2026-12-01T00:00:00', '2026-12-10T23:59:59')).toEqual([
+      ['2026-12-01T00:00:00', '2026-12-03T23:59:59'],
+      ['2026-12-04T00:00:00', '2026-12-06T23:59:59'],
+      ['2026-12-07T00:00:00', '2026-12-09T23:59:59'],
+      ['2026-12-10T00:00:00', '2026-12-10T23:59:59'],
+    ]);
+    expect(issuedWindows('2026-01-01T00:00:00', '2026-04-02T23:59:59')).toHaveLength(31);
+  });
 
   it('checks the period', async () => {
     expect((await list('kind=WAYBILL&side=issued&from=2026-12-10&to=2026-12-01')).status).toBe(400);

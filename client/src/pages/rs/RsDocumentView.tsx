@@ -51,7 +51,7 @@ export function RsDocumentView({ document: doc }: { document: RsRemoteDocumentDt
           <RsStatusPill kind={doc.kind} status={doc.status} text={doc.statusText} />
           {doc.confirmed && <span className="muted"> · დადასტურებული</span>}
         </Fact>
-        <Fact label="ტიპი">{RS_DOC_TYPE_LABEL[doc.type] ?? String(doc.type)}</Fact>
+        <Fact label="ტიპი">{RS_DOC_TYPE_LABEL[doc.type] ?? (doc.type ? String(doc.type) : '—')}</Fact>
         <Fact label="გამყიდველი">{party(doc.sellerName, doc.sellerTin)}</Fact>
         <Fact label="მყიდველი">{party(doc.buyerName, doc.buyerTin)}</Fact>
         {doc.invoice && (

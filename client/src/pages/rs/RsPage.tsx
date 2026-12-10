@@ -99,7 +99,7 @@ function RsDocuments({ companyId }: { companyId: number }) {
         </span>
       ),
     },
-    { key: 'type', header: 'ტიპი', width: '150px', render: (row) => RS_DOC_TYPE_LABEL[row.type] ?? String(row.type) },
+    { key: 'type', header: 'ტიპი', width: '150px', render: (row) => RS_DOC_TYPE_LABEL[row.type] ?? (row.type ? String(row.type) : '—') },
     {
       key: 'status',
       header: 'სტატუსი',

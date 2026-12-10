@@ -164,8 +164,55 @@ export async function confirmWaybill(credentials: ServiceCredentials, id: number
   if (result(response, 'confirm_waybill')?.text.trim() !== 'true') throw new HttpError(400, 'RS-მა ზედნადები ვერ დაადასტურა.');
 }
 
+/** get_waybills (issued) refuses a period longer than 72 hours (error -1064); get_buyer_waybills has no such limit. */
+const ISSUED_WINDOW_MS = 72 * 3_600_000;
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Local "2026-12-09T14:05:00" ↔ Date. */
+const toLocal = (d: Date) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+function fromLocal(value: string): Date {
+  const [date = '', time = '00:00:00'] = value.split('T');
+  const [y, mo, d] = date.split('-').map(Number);
+  const [h, mi, s] = time.split(':').map(Number);
+  return new Date(y!, mo! - 1, d!, h ?? 0, mi ?? 0, s ?? 0);
+}
+
+/** Splits [from, to] into back-to-back periods of at most 72 hours. */
+export function issuedWindows(from: string, to: string): [string, string][] {
+  const end = fromLocal(to).getTime();
+  const windows: [string, string][] = [];
+  for (let start = fromLocal(from).getTime(); start <= end; start += ISSUED_WINDOW_MS) {
+    windows.push([toLocal(new Date(start)), toLocal(new Date(Math.min(end, start + ISSUED_WINDOW_MS - 1000)))]);
+  }
+  return windows;
+}
+
 /** Waybills we issued (seller side) or received (buyer side), created between two local date-times. */
 export async function listWaybills(credentials: ServiceCredentials, side: 'issued' | 'received', from: string, to: string): Promise<XmlNode[]> {
+  if (side === 'received') return listWaybillsOnce(credentials, side, from, to);
+  const windows = issuedWindows(from, to);
+  const parts: XmlNode[][] = new Array(windows.length);
+  // A few requests at a time: a 92-day period is 31 of them.
+  let next = 0;
+  const worker = async () => {
+    while (next < windows.length) {
+      const index = next++;
+      const [start, end] = windows[index]!;
+      parts[index] = await listWaybillsOnce(credentials, side, start, end);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, windows.length) }, worker));
+  const seen = new Set<string>();
+  return parts.flat().filter((row) => {
+    const id = childText(row, 'ID');
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+async function listWaybillsOnce(credentials: ServiceCredentials, side: 'issued' | 'received', from: string, to: string): Promise<XmlNode[]> {
   const common = {
     itypes: '',
     statuses: '',
@@ -182,7 +229,15 @@ export async function listWaybills(credentials: ServiceCredentials, side: 'issue
       ? await call('get_waybills', `${auth(credentials)}${elements({ buyer_tin: '', ...common })}`, 90_000)
       : await call('get_buyer_waybills', `${auth(credentials)}${elements({ seller_tin: '', ...common })}`, 90_000);
   const list = find(response, 'WAYBILL_LIST');
-  if (!list) failIfBadCredentials(find(response, 'RESULT'));
+  if (!list) {
+    const resultNode = find(response, 'RESULT');
+    failIfBadCredentials(resultNode);
+    // An empty period answers with no list at all; a refused request with a negative STATUS.
+    const status = Number(childText(resultNode, 'STATUS'));
+    if (Number.isFinite(status) && status < 0) {
+      throw new HttpError(400, `RS-მა ზედნადებების სია არ დააბრუნა: ${await errorText(credentials, status)}`);
+    }
+  }
   return childrenNamed(list, 'WAYBILL');
 }
 
