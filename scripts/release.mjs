@@ -24,6 +24,10 @@ const run = (command, args, options = {}) => {
   return (result.stdout ?? '').trim();
 };
 
+// The app shows the user "what's new" from shared/src/changelog.ts after the update.
+const changelog = fs.readFileSync(path.join(root, 'shared', 'src', 'changelog.ts'), 'utf8');
+if (!changelog.includes(`version: '${version}'`)) throw new Error(`Add an entry for ${version} to shared/src/changelog.ts first.`);
+
 if (run('git', ['status', '--porcelain'])) throw new Error('The work tree has uncommitted changes.');
 const head = run('git', ['rev-parse', 'HEAD']);
 if (run('git', ['rev-parse', 'origin/main']) !== head) throw new Error('Push main first: origin/main is not HEAD.');

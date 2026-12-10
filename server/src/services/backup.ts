@@ -713,7 +713,8 @@ async function restoreFrom(read: () => Promise<Archive>, label: string, ownReque
       throw new HttpError(500, `${words.noun} ვერ მოხერხდა. ${words.retry}`);
     }
 
-    const local = { backupDir: keep?.backupDir ?? '', lastAutoBackupAt: keep?.lastAutoBackupAt ?? null };
+    // Settings of this computer, not of the data: they survive a restore (so does the "what's new" seen).
+    const local = { backupDir: keep?.backupDir ?? '', lastAutoBackupAt: keep?.lastAutoBackupAt ?? null, seenVersion: keep?.seenVersion ?? '' };
     await prisma.appSettings.upsert({ where: { id: 1 }, create: { id: 1, ...local }, update: local });
     return { restoredFrom: label, safetyBackup: safety?.name ?? null };
   } finally {

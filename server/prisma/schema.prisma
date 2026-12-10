@@ -454,4 +454,6 @@ model AppSettings {
   activeCompanyId  Int?
   backupDir        String    @default("")
   lastAutoBackupAt DateTime?
+  /// Last version whose "what's new" the user has seen ("" = never recorded).
+  seenVersion      String    @default("")
 }

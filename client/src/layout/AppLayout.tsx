@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import logoMark from '../../../logo/billio-mark.svg';
 import { RsPinDialog } from '../components/RsPinDialog.tsx';
+import { WhatsNewDialog } from '../components/WhatsNewDialog.tsx';
 import { useCompanies } from '../CompanyContext.tsx';
 import { CompanySwitcher } from './CompanySwitcher.tsx';
 
@@ -101,6 +102,7 @@ export function AppLayout() {
         <Outlet />
       </main>
       <RsPinDialog />
+      <WhatsNewDialog />
     </div>
   );
 }

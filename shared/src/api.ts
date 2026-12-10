@@ -5,6 +5,7 @@ import type { ProductInput } from './products.ts';
 import type { DiscountType } from './invoiceMath.ts';
 import type { DisplayStatus } from './invoiceStatus.ts';
 import type { EmailKind, EmailLanguage, EmailTemplateText } from './email.ts';
+import type { ChangelogEntry } from './changelog.ts';
 
 export interface CompanyListItem {
   id: number;
@@ -395,6 +396,12 @@ export interface AppSettingsDto {
   activeCompanyId: number | null;
   /** Set when the last automatic backup failed, until one succeeds again. */
   backupWarning: string | null;
+}
+
+/** GET /whats-new?version=: what to tell the user after an update (empty: nothing). */
+export interface WhatsNewDto {
+  version: string;
+  entries: ChangelogEntry[];
 }
 
 export interface ApiErrorBody {
