@@ -1,7 +1,10 @@
 import {
   formatMinor,
+  guessRsUnit,
   parsePrice,
   PRODUCT_UNITS,
+  RS_UNITS,
+  rsUnitLabel,
   type CompanyDto,
   type Currency,
   type ProductDto,
@@ -9,6 +12,7 @@ import {
 } from '@billio/shared';
 import { useState } from 'react';
 import { api, ApiError, errorMessage } from '../../api.ts';
+import { useCompanies } from '../../CompanyContext.tsx';
 import { Button } from '../../components/Button.tsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { Dialog } from '../../components/Dialog.tsx';
@@ -22,18 +26,21 @@ const unitOptions = [
   ...PRODUCT_UNITS.map((unit) => ({ value: unit, label: unit })),
   { value: OTHER_UNIT, label: 'სხვა (ჩაწერე)' },
 ];
+const rsUnitOptions = RS_UNITS.map((unit) => ({ value: String(unit.id), label: unit.label }));
 
 interface Values {
   name: string;
   unitChoice: string;
   customUnit: string;
+  /** RS unit id as text; '' = guess it from the unit. */
+  rsUnit: string;
   price: string;
   currency: Currency;
   vatMode: VatMode;
   note: string;
 }
 
-type ErrorKey = 'name' | 'unit' | 'price' | 'currency' | 'vatMode' | 'note' | 'form';
+type ErrorKey = 'name' | 'unit' | 'rsUnitId' | 'price' | 'currency' | 'vatMode' | 'note' | 'form';
 
 function initialValues(product: ProductDto | null | undefined, defaults: Pick<CompanyDto, 'defaultCurrency' | 'defaultVatMode'>): Values {
   if (!product) {
@@ -41,6 +48,7 @@ function initialValues(product: ProductDto | null | undefined, defaults: Pick<Co
       name: '',
       unitChoice: 'ცალი',
       customUnit: '',
+      rsUnit: '',
       price: '',
       currency: defaults.defaultCurrency,
       vatMode: defaults.defaultVatMode,
@@ -52,11 +60,38 @@ function initialValues(product: ProductDto | null | undefined, defaults: Pick<Co
     name: product.name,
     unitChoice: known ? product.unit : product.unit === '' ? '' : OTHER_UNIT,
     customUnit: known ? '' : product.unit,
+    rsUnit: product.rsUnitId === null ? '' : String(product.rsUnitId),
     price: formatMinor(product.price),
     currency: product.currency,
     vatMode: product.vatMode,
     note: product.note,
   };
+}
+
+/** The unit RS documents use for this product; left empty, it follows the product's own unit. */
+function RsUnitSelect({
+  value,
+  unit,
+  error,
+  onChange,
+}: {
+  value: string;
+  unit: string;
+  error?: string;
+  onChange: (value: string) => void;
+}) {
+  const guessed = guessRsUnit(unit);
+  return (
+    <Select
+      label="ერთეული RS-ში"
+      value={value}
+      options={rsUnitOptions}
+      placeholder={guessed === null ? 'აირჩიე (ვერ გამოვიცანი)' : `ავტომატურად: ${rsUnitLabel(guessed)}`}
+      onChange={(event) => onChange(event.target.value)}
+      error={error}
+      hint={guessed === null && value === '' ? 'თუ არ აირჩევ, RS-ის დოკუმენტის შექმნისას მოგიწევს არჩევა' : undefined}
+    />
+  );
 }
 
 interface ProductFormDialogProps {
@@ -74,6 +109,7 @@ export function ProductFormDialog({ open, companyId, defaults, product, onClose,
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({});
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<'delete' | 'archive' | null>(null);
+  const rsEnabled = useCompanies().activeCompany?.rsEnabled ?? false;
 
   // Reset while rendering so the dialog never shows the previous product for a moment.
   const [shownFor, setShownFor] = useState({ open, product });
@@ -88,7 +124,8 @@ export function ProductFormDialog({ open, companyId, defaults, product, onClose,
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
-    const errorKey: ErrorKey = key === 'unitChoice' || key === 'customUnit' ? 'unit' : (key as ErrorKey);
+    const errorKey: ErrorKey =
+      key === 'unitChoice' || key === 'customUnit' ? 'unit' : key === 'rsUnit' ? 'rsUnitId' : (key as ErrorKey);
     if (errors[errorKey]) setErrors((current) => ({ ...current, [errorKey]: undefined }));
   };
 
@@ -107,13 +144,22 @@ export function ProductFormDialog({ open, companyId, defaults, product, onClose,
 
     setBusy(true);
     setErrors({});
-    const body = { name: values.name, unit, price, currency: values.currency, vatMode: values.vatMode, note: values.note };
+    const body = {
+      name: values.name,
+      unit,
+      price,
+      currency: values.currency,
+      vatMode: values.vatMode,
+      note: values.note,
+      // Without RS access the choice is hidden: leave what is stored alone.
+      ...(rsEnabled ? { rsUnitId: values.rsUnit === '' ? null : Number(values.rsUnit) } : {}),
+    };
     try {
       if (product) await api.patch(`/products/${product.id}`, body);
       else await api.post(`/companies/${companyId}/products`, body);
       onChanged();
     } catch (e) {
-      const known: ErrorKey[] = ['name', 'unit', 'price', 'currency', 'vatMode', 'note'];
+      const known: ErrorKey[] = ['name', 'unit', 'rsUnitId', 'price', 'currency', 'vatMode', 'note'];
       const field = e instanceof ApiError && known.includes(e.field as ErrorKey) ? (e.field as ErrorKey) : 'form';
       setErrors({ [field]: errorMessage(e) });
     } finally {
@@ -199,6 +245,14 @@ export function ProductFormDialog({ open, companyId, defaults, product, onClose,
               onChange={(event) => set('customUnit', event.target.value)}
               error={errors.unit}
               placeholder="მაგ.: შეკვრა"
+            />
+          )}
+          {rsEnabled && (
+            <RsUnitSelect
+              value={values.rsUnit}
+              unit={values.unitChoice === OTHER_UNIT ? values.customUnit : values.unitChoice}
+              error={errors.rsUnitId}
+              onChange={(rsUnit) => set('rsUnit', rsUnit)}
             />
           )}
           <Field

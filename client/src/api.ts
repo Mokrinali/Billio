@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from '@billio/shared';
+import type { ApiErrorBody, RsPinRequiredBody } from '@billio/shared';
 
 /** An error with a message ready to show to the user. */
 export class ApiError extends Error {
@@ -15,7 +15,30 @@ export class ApiError extends Error {
 
 const UNREACHABLE = 'სერვერთან კავშირი ვერ დამყარდა. შეამოწმე, რომ პროგრამა გაშვებულია.';
 
-async function request<T>(method: string, url: string, body?: BodyInit, contentType?: string): Promise<T> {
+/**
+ * Asks the user for the SMS code RS sent and hands it to the server. Resolves true when the code
+ * was accepted (the request is then sent again), false when the user gave up.
+ */
+export type RsPinHandler = (body: RsPinRequiredBody) => Promise<boolean>;
+
+let rsPinHandler: RsPinHandler | null = null;
+
+/** Registered by the app-wide SMS code dialog; null removes it. */
+export function setRsPinHandler(handler: RsPinHandler | null): void {
+  rsPinHandler = handler;
+}
+
+function isRsPinRequired(status: number, data: unknown): data is RsPinRequiredBody {
+  return status === 428 && typeof data === 'object' && data !== null && (data as RsPinRequiredBody).rsPinRequired === true;
+}
+
+async function request<T>(
+  method: string,
+  url: string,
+  body?: BodyInit,
+  contentType?: string,
+  pinAsked = false,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch('/api' + url, {
@@ -34,6 +57,11 @@ async function request<T>(method: string, url: string, body?: BodyInit, contentT
     data = text ? JSON.parse(text) : null;
   } catch {
     // Non-JSON answer (e.g. the server is down behind the dev proxy).
+  }
+  // RS wants the SMS code first: ask for it once, then repeat the same request. Sending the code
+  // itself never asks again, so a wrong code comes back as an ordinary error.
+  if (isRsPinRequired(response.status, data) && rsPinHandler && !pinAsked && !url.endsWith('/rs/pin')) {
+    if (await rsPinHandler(data)) return request<T>(method, url, body, contentType, true);
   }
   if (!response.ok) {
     // The dev proxy answers 500/502/504 with no JSON when the Billio server is not running.

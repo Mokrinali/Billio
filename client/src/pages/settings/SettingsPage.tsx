@@ -11,6 +11,7 @@ import { BankAccountsCard } from './BankAccountsCard.tsx';
 import { CompaniesCard } from './CompaniesCard.tsx';
 import { DefaultsCard } from './DefaultsCard.tsx';
 import { EmailSettingsCard } from './EmailSettingsCard.tsx';
+import { RsSettingsCard } from './RsSettingsCard.tsx';
 import { EmailTemplatesCard } from './EmailTemplatesCard.tsx';
 import { LogoCard } from './LogoCard.tsx';
 import { NewCompanyDialog } from './NewCompanyDialog.tsx';
@@ -104,7 +105,8 @@ function CompanySettings({ companyId }: { companyId: number }) {
     async (changes: CompanyPatch) => {
       const updated = await api.patch<CompanyDto>(`/companies/${companyId}`, changes);
       setCompany(updated);
-      if ('name' in changes) await refresh();
+      // The company list carries the name and whether RS is set up (the RS menu item).
+      if (Object.keys(changes).some((key) => key === 'name' || key.startsWith('rs'))) await refresh();
     },
     [companyId, refresh],
   );
@@ -146,6 +148,7 @@ function CompanySettings({ companyId }: { companyId: number }) {
       <ActTemplateCard company={company} onPatch={patch} />
       <EmailSettingsCard company={company} onPatch={patch} />
       <EmailTemplatesCard companyId={company.id} />
+      <RsSettingsCard company={company} onPatch={patch} />
       <TermTemplatesCard
         companyId={company.id}
         onChanged={() => {

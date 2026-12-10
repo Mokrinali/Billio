@@ -5,7 +5,7 @@ import { AutoSaveField } from '../../components/AutoSaveField.tsx';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { Field } from '../../components/Field.tsx';
-import { saveHint, useSaveState } from '../../useSaveState.ts';
+import { SecretField } from '../../components/SecretField.tsx';
 
 interface EmailSettingsCardProps {
   company: CompanyDto;
@@ -50,7 +50,11 @@ export function EmailSettingsCard({ company, onPatch }: EmailSettingsCardProps) 
             hint="ჩვეულებრივ შენი მეილის მისამართი"
             onSave={(smtpUser) => onPatch({ smtpUser })}
           />
-          <PasswordField passwordSet={company.smtpPasswordSet} onPatch={onPatch} />
+          <SecretField
+            label="პაროლი"
+            isSet={company.smtpPasswordSet}
+            onSave={(smtpPassword) => onPatch({ smtpPassword })}
+          />
           <AutoSaveField
             label="გამგზავნის სახელი"
             value={company.smtpFromName}
@@ -61,48 +65,6 @@ export function EmailSettingsCard({ company, onPatch }: EmailSettingsCardProps) 
         <TestEmail company={company} />
       </div>
     </Card>
-  );
-}
-
-/** The password is write-only: it is saved encrypted and never shown again. */
-function PasswordField({ passwordSet, onPatch }: { passwordSet: boolean; onPatch: EmailSettingsCardProps['onPatch'] }) {
-  const [draft, setDraft] = useState('');
-  const save = useSaveState();
-
-  const commit = async () => {
-    if (draft === '') return;
-    if (await save.run(() => onPatch({ smtpPassword: draft }))) setDraft('');
-  };
-
-  return (
-    <div className="stack password-field">
-      <Field
-        label="პაროლი"
-        type="password"
-        autoComplete="new-password"
-        value={draft}
-        placeholder={passwordSet ? '•••••••• (შენახულია)' : ''}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => void commit()}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur();
-        }}
-        error={save.error ?? undefined}
-        hint={saveHint(
-          save,
-          passwordSet ? 'შენახულია დაშიფრულად. შესაცვლელად ჩაწერე ახალი.' : 'ინახება დაშიფრულად და აქ აღარ გამოჩნდება',
-        )}
-      />
-      {passwordSet && (
-        <button
-          type="button"
-          className="link-button link-button--small"
-          onClick={() => void save.run(() => onPatch({ smtpPassword: '' }))}
-        >
-          პაროლის წაშლა
-        </button>
-      )}
-    </div>
   );
 }
 

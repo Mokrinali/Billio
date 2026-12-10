@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import logoMark from '../../../logo/billio-mark.svg';
+import { RsPinDialog } from '../components/RsPinDialog.tsx';
 import { useCompanies } from '../CompanyContext.tsx';
 import { CompanySwitcher } from './CompanySwitcher.tsx';
 
@@ -11,6 +12,7 @@ const NAV_ITEMS = [
   { to: '/customers', label: 'მყიდველები', end: false },
   { to: '/products', label: 'პროდუქტები', end: false },
   { to: '/reports', label: 'ანგარიშგება', end: false },
+  { to: '/rs', label: 'RS', end: false, rsOnly: true },
   { to: '/settings', label: 'პარამეტრები', end: false },
 ];
 
@@ -26,7 +28,9 @@ function Brand() {
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
-  const { backupWarning } = useCompanies();
+  const { backupWarning, activeCompany } = useCompanies();
+  // RS documents only for a company whose RS access is filled in.
+  const navItems = NAV_ITEMS.filter((item) => !('rsOnly' in item) || activeCompany?.rsEnabled);
 
   // Close the phone menu after navigating.
   useEffect(() => {
@@ -73,7 +77,7 @@ export function AppLayout() {
           <Brand />
         </div>
         <CompanySwitcher />
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -96,6 +100,7 @@ export function AppLayout() {
         )}
         <Outlet />
       </main>
+      <RsPinDialog />
     </div>
   );
 }
