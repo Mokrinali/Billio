@@ -138,6 +138,7 @@ function CompanySettings({ companyId }: { companyId: number }) {
     <>
       <LogoCard company={company} onUpload={uploadImage} onDelete={deleteImage} />
       <RequisitesCard company={company} onPatch={patch} />
+      <RsSettingsCard company={company} onPatch={patch} />
       <BankAccountsCard companyId={company.id} />
       <NumberingCard companyId={company.id} />
       <NumberingCard companyId={company.id} docType="QUOTE" />
@@ -148,7 +149,6 @@ function CompanySettings({ companyId }: { companyId: number }) {
       <ActTemplateCard company={company} onPatch={patch} />
       <EmailSettingsCard company={company} onPatch={patch} />
       <EmailTemplatesCard companyId={company.id} />
-      <RsSettingsCard company={company} onPatch={patch} />
       <TermTemplatesCard
         companyId={company.id}
         onChanged={() => {
