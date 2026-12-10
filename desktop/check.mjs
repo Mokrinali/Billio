@@ -69,7 +69,8 @@ try {
   if (!window) throw new Error('The Billio window did not appear');
   await window.waitForLoadState('domcontentloaded');
   await window.getByRole('heading', { level: 1 }).waitFor({ timeout: 30000 });
-  check((await window.title()) === 'Billio', `window title is Billio (${await window.title()})`);
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  check((await window.title()) === `Billio ${version}`, `window title is "Billio ${version}" (${await window.title()})`);
   check(window.url().startsWith('http://127.0.0.1:3720/'), `app served from the built-in server (${window.url()})`);
   check(fs.existsSync(path.join(userData, 'data', 'billio.db')), 'database created in the app data folder');
   await window.screenshot({ path: path.join(shots, 'start.png') });

@@ -19,6 +19,9 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { App } from './App.tsx';
 import { CompanyProvider } from './CompanyContext.tsx';
 
+// The title bar (desktop window, browser tab) tells which version is running.
+document.title = `Billio ${__APP_VERSION__}`;
+
 // A data router (not BrowserRouter) so pages can block navigation while they hold unsaved edits.
 // The app keeps its own <Routes>, nested under one catch-all route.
 const router = createBrowserRouter([
