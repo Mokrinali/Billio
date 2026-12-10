@@ -20,6 +20,7 @@ import { invoicesRouter } from './routes/invoices.ts';
 import { productsRouter } from './routes/products.ts';
 import { termTemplatesRouter } from './routes/termTemplates.ts';
 import { settingsRouter } from './routes/settings.ts';
+import { rsRouter } from './routes/rs.ts';
 
 export function createApp() {
   const app = express();
@@ -52,6 +53,7 @@ export function createApp() {
   app.use('/api', actsRouter);
   app.use('/api', documentsRouter);
   app.use('/api', emailRouter);
+  app.use('/api', rsRouter);
   app.use('/api', reportsRouter);
   app.use('/api', backupsRouter);
   app.use('/api', filesRouter);
