@@ -9,12 +9,13 @@ import {
   type RsListItemDto,
   type RsSide,
 } from '@billio/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../../api.ts';
 import { Button } from '../../components/Button.tsx';
 import { Card } from '../../components/Card.tsx';
 import { DateField } from '../../components/DateField.tsx';
+import { Pagination } from '../../components/Pagination.tsx';
 import { Table, type TableColumn } from '../../components/Table.tsx';
 import { EmptyState, Page } from '../../layout/Page.tsx';
 import { RequireCompany } from '../../layout/RequireCompany.tsx';
@@ -28,6 +29,15 @@ export function RsPage() {
 }
 
 const SIDE_LABEL: Record<RsSide, string> = { issued: 'გაცემული', received: 'მიღებული' };
+
+/** Rows per page: RS returns the whole period at once, so the list is paged here. */
+const RS_PAGE_SIZE = 50;
+
+/** RS lists oldest first; the newest documents come first here (by activation, else creation). */
+function newestFirst(rows: RsListItemDto[]): RsListItemDto[] {
+  const at = (row: RsListItemDto) => row.activateDate ?? row.createDate ?? '';
+  return [...rows].sort((a, b) => at(b).localeCompare(at(a)) || b.rsId - a.rsId);
+}
 
 /** Whole days from one YYYY-MM-DD to another. */
 function daysBetween(from: string, to: string): number {
@@ -54,6 +64,7 @@ function RsDocuments({ companyId }: { companyId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [opened, setOpened] = useState<RsDocumentTarget | null>(null);
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     api
@@ -79,12 +90,23 @@ function RsDocuments({ companyId }: { companyId: number }) {
     setError(null);
     api
       .get<RsListItemDto[]>(`/companies/${companyId}/rs/list?${query}`)
-      .then((list) => !cancelled && setRows(list))
+      .then((list) => !cancelled && setRows(newestFirst(list)))
       .catch((e) => !cancelled && setError(errorMessage(e)));
     return () => {
       cancelled = true;
     };
   }, [companyId, query, enabled, badPeriod, version]);
+
+  // A new list starts from its first page; a refresh after an action keeps the page if it still exists.
+  useEffect(() => setPage(0), [query]);
+  const pageCount = rows ? Math.max(1, Math.ceil(rows.length / RS_PAGE_SIZE)) : 1;
+  const shownPage = Math.min(page, pageCount - 1);
+  const pageRows = rows ? rows.slice(shownPage * RS_PAGE_SIZE, (shownPage + 1) * RS_PAGE_SIZE) : [];
+  const tableTop = useRef<HTMLDivElement>(null);
+  const goToPage = (next: number) => {
+    setPage(next);
+    tableTop.current?.scrollIntoView({ block: 'start' });
+  };
 
   const columns: TableColumn<RsListItemDto>[] = [
     { key: 'number', header: 'ნომერი', width: '130px', render: (row) => row.number || '—' },
@@ -204,19 +226,24 @@ function RsDocuments({ companyId }: { companyId: number }) {
         </p>
       )}
       {!badPeriod && !error && (
-        <Card padded={false}>
-          {rows === null ? (
-            <p className="muted rs-loading">RS-დან იტვირთება…</p>
-          ) : (
-            <Table
-              columns={columns}
-              rows={rows}
-              rowKey={(row) => row.rsId}
-              minWidth={900}
-              empty={<EmptyState title="ამ პერიოდში დოკუმენტი არ არის" text="აირჩიე სხვა პერიოდი ან მხარე." />}
-            />
-          )}
-        </Card>
+        <div ref={tableTop} className="rs-list">
+          <Card padded={false}>
+            {rows === null ? (
+              <p className="muted rs-loading">RS-დან იტვირთება…</p>
+            ) : (
+              <>
+                <Table
+                  columns={columns}
+                  rows={pageRows}
+                  rowKey={(row) => row.rsId}
+                  minWidth={900}
+                  empty={<EmptyState title="ამ პერიოდში დოკუმენტი არ არის" text="აირჩიე სხვა პერიოდი ან მხარე." />}
+                />
+                <Pagination page={shownPage} pageSize={RS_PAGE_SIZE} total={rows.length} onPage={goToPage} />
+              </>
+            )}
+          </Card>
+        </div>
       )}
 
       <RsDocumentDialog
