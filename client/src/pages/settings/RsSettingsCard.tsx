@@ -37,7 +37,11 @@ export function RsSettingsCard({ company, onPatch }: RsSettingsCardProps) {
 
         <h3 className="sub-card__title">ზედნადები: სერვისის მომხმარებელი</h3>
         <p className="muted">
-          შექმენი ერთხელ rs.ge-ზე (ზედნადებები → სერვისის მომხმარებელი), IP მისამართის გარეშე. ჩაწერე ისე, როგორც RS
+          შექმენი ერთხელ{' '}
+          <a href="https://eservices.rs.ge" target="_blank" rel="noopener noreferrer">
+            rs.ge-ზე
+          </a>{' '}
+          (ზედნადებები → სერვისის მომხმარებელი), IP მისამართის გარეშე. ჩაწერე ისე, როგორც RS
           აჩვენებს, მაგ. „USER:206322102“.
         </p>
         <div className="form-grid">
