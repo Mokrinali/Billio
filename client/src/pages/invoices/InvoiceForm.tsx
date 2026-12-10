@@ -22,6 +22,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog.tsx';
 import { StatusBadge } from '../../components/StatusBadge.tsx';
 import { PaymentsDialog } from './PaymentsDialog.tsx';
 import { EmailHistoryCard, formatDateTime } from './EmailHistoryCard.tsx';
+import { RsCard } from './RsCard.tsx';
 import { SendEmailDialog } from './SendEmailDialog.tsx';
 import { DATE_FORMAT_ERROR, DateField } from '../../components/DateField.tsx';
 import { useUnsavedChangesGuard } from '../../useUnsavedChangesGuard.ts';
@@ -534,6 +535,9 @@ export function InvoiceForm({ data, savedMessage, followUp, onFollowUpDone, onSa
                 )}
               </div>
             </Card>
+          )}
+          {invoice && invoice.status !== 'DRAFT' && (company.rsWaybillEnabled || company.rsTaxDocumentEnabled) && (
+            <RsCard invoice={invoice} company={company} />
           )}
           {invoice && <EmailHistoryCard invoiceId={invoice.id} version={emailVersion} />}
           {quote?.invoice && (

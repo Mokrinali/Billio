@@ -1,0 +1,136 @@
+/* RS.ge documents: invoice card, create/review dialogs, documents page. */
+
+.rs-doc-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rs-doc-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border-row);
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-doc-list__item:first-child {
+  padding-top: 0;
+}
+
+.rs-doc-list__item:last-child {
+  border-bottom: none;
+}
+
+.rs-doc-list__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.rs-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.rs-facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rs-facts dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.rs-facts dd {
+  margin: 0;
+}
+
+.rs-lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-lines th,
+.rs-lines td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border-row);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.rs-lines th {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.rs-lines .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rs-lines .control {
+  min-width: 90px;
+}
+
+.rs-lines tfoot td {
+  border-bottom: none;
+  font-weight: 600;
+}
+
+.rs-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.rs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.rs-filters__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.rs-filters__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.rs-loading {
+  margin: 0;
+  padding: var(--space-4);
+}
+
+.rs-partner {
+  display: flex;
+  flex-direction: column;
+}
